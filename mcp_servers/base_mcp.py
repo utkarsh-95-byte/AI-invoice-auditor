@@ -2,9 +2,11 @@
 
 import json
 import time
-from typing import Dict, Any, Callable, List
-from fastapi import FastAPI, Request, HTTPException
+from typing import Any, Callable, Dict
+
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
+
 from observability.tracing import (
     set_current_correlation_id,
     set_current_request_id,

@@ -1,8 +1,9 @@
 """Health and readiness API endpoints."""
 
 from fastapi import APIRouter, Response, status
-from orchestrator.persistence.database import get_db_manager
+
 from cache.redis_client import get_redis_manager
+from orchestrator.persistence.database import get_db_manager
 from shared.config.settings import get_settings
 from shared.utils.http import HttpClient
 

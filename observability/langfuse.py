@@ -1,12 +1,13 @@
 """LangFuse observability client and tracing utilities."""
 
-import os
 import hashlib
-from typing import Optional, Dict, Any
-from shared.config.settings import get_settings
-from shared.utils.logger import get_logger
+import os
+from typing import Any, Dict, Optional
+
 from observability.redaction import sanitize_trace_metadata
 from observability.tracing import get_current_trace_id
+from shared.config.settings import get_settings
+from shared.utils.logger import get_logger
 
 logger = get_logger("observability")
 

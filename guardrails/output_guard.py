@@ -1,7 +1,7 @@
 """Output guardrail scanning model outputs for safety and policy compliance."""
 
 import re
-from typing import Tuple, Dict, Any
+from typing import Any, Dict, Tuple
 
 
 class OutputGuard:

@@ -1,14 +1,15 @@
 """Centralized LiteLLM Gateway Client."""
 
-import re
 import json
+import re
 import time
-from shared.utils.http import HttpClient
-from typing import List, Dict, Any, Optional
-from shared.config.settings import get_settings
-from shared.utils.logger import get_logger
-from shared.exceptions import LiteLLMError
+from typing import Any, Dict, List, Optional
+
 from observability.langfuse import get_tracker
+from shared.config.settings import get_settings
+from shared.exceptions import LiteLLMError
+from shared.utils.http import HttpClient
+from shared.utils.logger import get_logger
 
 logger = get_logger("litellm_client")
 
@@ -160,9 +161,9 @@ def synthesize_rag_answer(question: str, context: str) -> str:
         rejected_cnt = sum(1 for i in invoices if "reject" in i["recommendation"].lower() or "reject" in i["status"].lower())
         disc_cnt = sum(1 for i in invoices if i["discrepancies"].lower() not in ["none", "none (matches erp)", "none (matches erp po)"])
 
-        resp = f"### 📊 Invoice System Summary\n\n"
+        resp = "### 📊 Invoice System Summary\n\n"
         resp += f"There are currently **{total_cnt} invoice(s)** registered in the PostgreSQL audit system.\n\n"
-        resp += f"| Metric | Count |\n|---|---|\n"
+        resp += "| Metric | Count |\n|---|---|\n"
         resp += f"| ✅ Approved / Completed | {approved_cnt} |\n"
         resp += f"| ⏳ Awaiting Human Review | {review_cnt} |\n"
         resp += f"| ❌ Rejected | {rejected_cnt} |\n"
@@ -228,8 +229,8 @@ def synthesize_rag_answer(question: str, context: str) -> str:
     # ── INTENT: Line items / product specifics ────────────────────────────────
     if any(k in q_lower for k in ["pallet rack", "battery", "jack", "sku", "line item", "items on", "products"]):
         resp = "### 📦 Invoice Line Items & Product Evidence\n\n"
-        lines = [l.strip() for l in context.split("\n") if l.strip()]
-        item_lines = [l for l in lines if any(w in l.lower() for w in ["sku-", "pallet", "battery", "jack", "item", "qty", "unit price"])]
+        lines = [line.strip() for line in context.split("\n") if line.strip()]
+        item_lines = [line for line in lines if any(w in line.lower() for w in ["sku-", "pallet", "battery", "jack", "item", "qty", "unit price"])]
         if item_lines:
             for il in item_lines[:8]:
                 resp += f"{il}\n"
@@ -243,19 +244,19 @@ def synthesize_rag_answer(question: str, context: str) -> str:
     if q_words and invoices:
         lines = [line.strip() for line in context.split("\n") if line.strip()]
         relevant_lines = [
-            l for l in lines
-            if any(w in l.lower() for w in q_words)
-            and not l.startswith("[")
-            and not l.startswith("INVOICE EXTRACTED")
-            and "REAL-TIME SYSTEM" not in l
+            line for line in lines
+            if any(w in line.lower() for w in q_words)
+            and not line.startswith("[")
+            and not line.startswith("INVOICE EXTRACTED")
+            and "REAL-TIME SYSTEM" not in line
         ]
         if relevant_lines:
-            resp = f"Based on the available audit records:\n\n"
+            resp = "Based on the available audit records:\n\n"
             seen = set()
-            for l in relevant_lines[:6]:
-                if l not in seen:
-                    resp += f"- {l}\n"
-                    seen.add(l)
+            for line in relevant_lines[:6]:
+                if line not in seen:
+                    resp += f"- {line}\n"
+                    seen.add(line)
             return resp.strip()
 
     # ── FINAL FALLBACK ────────────────────────────────────────────────────────

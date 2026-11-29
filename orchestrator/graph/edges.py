@@ -1,6 +1,7 @@
 """Conditional edge routing functions for LangGraph invoice workflow."""
 
 from langgraph.graph import END
+
 from orchestrator.graph.state import InvoiceGraphState
 
 

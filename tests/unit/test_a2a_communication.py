@@ -4,10 +4,10 @@ try:
     import pytest
 except ImportError:
     pytest = None
-from orchestrator.clients.a2a_client import A2AClient
-from agents.translation.server import server as trans_server
 from agents.business_validation.server import server as biz_server
 from agents.reporting.server import server as rep_server
+from agents.translation.server import server as trans_server
+from orchestrator.clients.a2a_client import A2AClient
 
 
 @pytest.fixture

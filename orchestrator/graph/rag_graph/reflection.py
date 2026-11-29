@@ -1,10 +1,11 @@
 """Agent 11: Reflection Agent."""
 
 import json
-from typing import Dict, Any
+from typing import Any, Dict
+
 from llm.client import get_llm_client
-from shared.config.settings import get_settings
 from observability.langfuse import get_tracker
+from shared.config.settings import get_settings
 from shared.utils.logger import get_logger
 
 logger = get_logger("reflection_agent")

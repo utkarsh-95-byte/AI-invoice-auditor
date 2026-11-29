@@ -1,6 +1,7 @@
 """Unit tests for Database Persistence and Domain Boundaries."""
 
 import uuid
+
 try:
     import pytest
 except ImportError:

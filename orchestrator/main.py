@@ -5,17 +5,19 @@ import uuid
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from threading import Lock
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+
 from observability.tracing import (
     set_current_correlation_id,
     set_current_request_id,
     set_current_trace_id,
 )
+from orchestrator.api.feedback import router as feedback_router
 from orchestrator.api.health import router as health_router
 from orchestrator.api.invoices import router as invoices_router
-from orchestrator.api.feedback import router as feedback_router
 from orchestrator.api.rag import router as rag_router
 from orchestrator.api.reports import router as reports_router
 from orchestrator.persistence.database import get_db_manager
@@ -64,6 +66,7 @@ async def lifespan(app: FastAPI):
     watcher.start()
     try:
         import asyncio
+
         from orchestrator.graph.rag_graph.indexing import IndexingAgent
         asyncio.get_event_loop().run_in_executor(None, IndexingAgent().recover_index_from_postgres)
     except Exception as e:

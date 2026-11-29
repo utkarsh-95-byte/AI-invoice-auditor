@@ -1,10 +1,11 @@
 """Cache for translated invoice segments."""
 
 import json
-from typing import Optional, Dict, Any
-from shared.utils.hash import calculate_sha256
+from typing import Any, Dict, Optional
+
 from cache.redis_client import get_redis_manager
 from shared.config.settings import get_settings
+from shared.utils.hash import calculate_sha256
 
 
 class TranslationCache:

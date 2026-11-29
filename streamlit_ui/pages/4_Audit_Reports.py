@@ -1,10 +1,12 @@
 """Formal Audit Reports Viewer."""
 
 import json
+
 import streamlit as st
 import streamlit.components.v1 as components
+
 from streamlit_ui.api_client import OrchestratorAPIClient
-from streamlit_ui.style import apply_custom_style, render_sidebar, get_recommendation_badge
+from streamlit_ui.style import apply_custom_style, get_recommendation_badge, render_sidebar
 
 st.set_page_config(page_title="Audit Reports | AI Invoice Auditor", page_icon="📑", layout="wide")
 apply_custom_style()

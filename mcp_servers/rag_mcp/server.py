@@ -1,9 +1,10 @@
 """RAG MCP Server."""
 
 import re
-from typing import Dict, Any, List, Optional
-from mcp_servers.base_mcp import BaseMCPServer
+from typing import Any, Dict, List, Optional
+
 from llm.client import get_llm_client
+from mcp_servers.base_mcp import BaseMCPServer
 from shared.config.settings import get_settings
 from shared.utils.logger import get_logger
 

@@ -1,12 +1,14 @@
 """Human-in-the-loop review and feedback API endpoints."""
 
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
+
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, Field
 from langgraph.types import Command
+from pydantic import BaseModel, Field
+
 from orchestrator.graph.main_graph import invoice_graph
-from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
 from orchestrator.graph.rag_graph.indexing import IndexingAgent
+from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
 from shared.utils.logger import get_logger
 
 router = APIRouter(prefix="/feedback", tags=["Human Review"])
@@ -242,7 +244,7 @@ def submit_human_feedback(submission: FeedbackSubmission):
     if "line_items" in submission.corrections:
         repo.save_line_items(invoice_id, current_line_items)
 
-    from orchestrator.graph.nodes import revalidate_node, report_node
+    from orchestrator.graph.nodes import report_node, revalidate_node
     feedback_payload = {
         "action": "REVALIDATE",
         "corrections": submission.corrections,

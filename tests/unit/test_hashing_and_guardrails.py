@@ -4,9 +4,8 @@ try:
     import pytest
 except ImportError:
     pytest = None
-from shared.utils.hash import calculate_sha256
 from guardrails.guardrail_service import GuardrailService
-from guardrails.prompt_injection_guard import PromptInjectionGuard
+from shared.utils.hash import calculate_sha256
 
 
 def test_sha256_hashing():

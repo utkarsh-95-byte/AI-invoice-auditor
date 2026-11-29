@@ -1,7 +1,7 @@
 """Prompt Injection Scanner for AI Invoice Auditor."""
 
 import re
-from typing import Tuple, List
+from typing import List, Tuple
 
 DEFAULT_PATTERNS = [
     r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions",

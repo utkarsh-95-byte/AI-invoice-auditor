@@ -2,12 +2,13 @@
 
 import json
 import time
-from shared.utils.http import HttpClient
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List
+
+from observability.langfuse import get_tracker
 from shared.config.settings import get_settings
 from shared.exceptions import MCPError
+from shared.utils.http import HttpClient
 from shared.utils.logger import get_logger
-from observability.langfuse import get_tracker
 
 logger = get_logger("mcp_client")
 

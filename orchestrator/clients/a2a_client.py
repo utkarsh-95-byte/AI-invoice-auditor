@@ -1,12 +1,13 @@
 """Client for communicating with remote Google ADK agents via A2A protocol."""
 
 import time
-from shared.utils.http import HttpClient
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
+
+from observability.langfuse import get_tracker
 from shared.config.settings import get_settings
 from shared.exceptions import A2AError
+from shared.utils.http import HttpClient
 from shared.utils.logger import get_logger
-from observability.langfuse import get_tracker
 
 logger = get_logger("a2a_client")
 

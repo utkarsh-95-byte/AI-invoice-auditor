@@ -2,9 +2,11 @@
 
 import os
 import re
+
 from fastapi import APIRouter, HTTPException, Response
-from shared.config.settings import get_settings
+
 from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
+from shared.config.settings import get_settings
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
 settings = get_settings()
@@ -58,6 +60,7 @@ def get_json_report(invoice_id: str):
         raise HTTPException(status_code=404, detail="Report not found")
 
     import json
+
     from mcp_servers.reporting_audit_mcp.server import generate_json_report
     report_payload = {
         "invoice_id": invoice_id,

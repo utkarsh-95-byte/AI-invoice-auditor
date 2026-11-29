@@ -26,52 +26,44 @@ def run_all_tests():
     suite = unittest.TestSuite()
 
     # Import test functions and adapt to TestCase
+    from orchestrator.clients.a2a_client import A2AClient
+    from orchestrator.clients.mcp_client import MCPClient
+    from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
+    from tests.unit.test_a2a_communication import (
+        test_agent_cards_publishing,
+        test_business_validation_agent_discrepancy,
+        test_business_validation_agent_task,
+        test_reporting_agent_task,
+        test_translation_agent_task,
+    )
+    from tests.unit.test_database_persistence import test_invoice_persistence_cycle
     from tests.unit.test_hashing_and_guardrails import (
-        test_sha256_hashing,
         test_guardrails_benign_input,
-        test_guardrails_violence_detection,
-        test_guardrails_prompt_injection,
         test_guardrails_output_validation,
-        test_retrieved_context_sanitization
+        test_guardrails_prompt_injection,
+        test_guardrails_violence_detection,
+        test_retrieved_context_sanitization,
+        test_sha256_hashing,
+    )
+    from tests.unit.test_human_review_and_revalidation import test_human_review_pause_and_resume
+    from tests.unit.test_invoice_workflow import test_duplicate_detection, test_invoice_workflow_full_approval
+    from tests.unit.test_litellm_gateway import (
+        test_llm_client_completion,
+        test_llm_client_embeddings,
+        test_model_aliases,
     )
     from tests.unit.test_mcp_tools import (
         test_document_mcp_tools,
+        test_rag_mcp_tools,
+        test_reporting_mcp_tools,
         test_translation_mcp_tools,
         test_validation_erp_mcp_tools,
-        test_rag_mcp_tools,
-        test_reporting_mcp_tools
-    )
-    from tests.unit.test_a2a_communication import (
-        test_agent_cards_publishing,
-        test_translation_agent_task,
-        test_business_validation_agent_task,
-        test_business_validation_agent_discrepancy,
-        test_reporting_agent_task
-    )
-    from tests.unit.test_invoice_workflow import (
-        test_invoice_workflow_full_approval,
-        test_duplicate_detection
-    )
-    from tests.unit.test_human_review_and_revalidation import (
-        test_human_review_pause_and_resume
     )
     from tests.unit.test_query_and_rag import (
-        test_structured_query_routing,
+        test_guardrail_blocks_unsafe_query,
         test_rag_open_ended_question,
-        test_guardrail_blocks_unsafe_query
+        test_structured_query_routing,
     )
-    from tests.unit.test_litellm_gateway import (
-        test_model_aliases,
-        test_llm_client_completion,
-        test_llm_client_embeddings
-    )
-    from tests.unit.test_database_persistence import (
-        test_invoice_persistence_cycle
-    )
-
-    from orchestrator.clients.mcp_client import MCPClient
-    from orchestrator.clients.a2a_client import A2AClient
-    from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
 
     class FunctionalTestSuite(unittest.TestCase):
         def test_01_sha256(self):

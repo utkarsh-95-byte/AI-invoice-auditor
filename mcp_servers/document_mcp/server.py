@@ -2,7 +2,8 @@
 
 import os
 import re
-from typing import Dict, Any, List
+from typing import Any, Dict
+
 from mcp_servers.base_mcp import BaseMCPServer
 from shared.utils.hash import calculate_file_checksum
 from shared.utils.logger import get_logger
@@ -221,7 +222,7 @@ def _rule_based_fallback_parse(raw_text: str) -> Dict[str, Any]:
             })
 
     if parsed["total_amount"] is None and parsed["line_items"]:
-        sub = sum(l["line_total"] for l in parsed["line_items"])
+        sub = sum(item["line_total"] for item in parsed["line_items"])
         tax = parsed["tax_amount"] or 0.0
         parsed["total_amount"] = round(sub + tax, 2)
 
@@ -240,6 +241,7 @@ def parse_invoice_fields(raw_text: str) -> Dict[str, Any]:
 
     try:
         import json
+
         from llm.client import get_llm_client
         llm = get_llm_client()
 
@@ -333,7 +335,7 @@ Output ONLY valid raw JSON."""
         if parsed.get("total_amount") is not None:
             parsed["total_amount"] = float(parsed["total_amount"])
         elif cleaned_items:
-            sub = sum(l["line_total"] for l in cleaned_items)
+            sub = sum(item["line_total"] for item in cleaned_items)
             tax = float(parsed.get("tax_amount") or 0.0)
             parsed["total_amount"] = round(sub + tax, 2)
 

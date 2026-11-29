@@ -10,8 +10,8 @@ settings = get_settings()
 def get_checkpointer():
     """Create and return a LangGraph checkpointer."""
     try:
-        from langgraph.checkpoint.postgres import PostgresSaver
         import psycopg
+        from langgraph.checkpoint.postgres import PostgresSaver
         # Test connection
         conn = psycopg.connect(settings.postgres_dsn, connect_timeout=settings.postgres_connect_timeout)
         conn.close()

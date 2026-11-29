@@ -1,6 +1,7 @@
 """Modern Enterprise Design System for Streamlit UI."""
 
 from typing import Any, Optional
+
 import streamlit as st
 
 

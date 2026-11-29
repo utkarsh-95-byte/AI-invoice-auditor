@@ -1,6 +1,6 @@
 """LangGraph workflow typed state definitions."""
 
-from typing import TypedDict, List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional, TypedDict
 
 
 class InvoiceGraphState(TypedDict, total=False):

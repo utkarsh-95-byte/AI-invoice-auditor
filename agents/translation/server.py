@@ -1,9 +1,10 @@
 """Translation Specialist Agent (Google ADK + A2A)."""
 
-from shared.utils.http import HttpClient
-from typing import Dict, Any
+from typing import Any, Dict
+
 from agents.base_a2a import BaseA2AServer
 from shared.config.settings import get_settings
+from shared.utils.http import HttpClient
 from shared.utils.logger import get_logger
 
 logger = get_logger("translation_agent")
