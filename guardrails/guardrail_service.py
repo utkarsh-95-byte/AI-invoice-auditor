@@ -1,9 +1,10 @@
 """Centralized Guardrail Service."""
 
-from typing import Tuple, Dict, Any, List
-from guardrails.policy import load_guardrail_policy
+from typing import Any, Dict, List, Tuple
+
 from guardrails.input_guard import InputGuard
 from guardrails.output_guard import OutputGuard
+from guardrails.policy import load_guardrail_policy
 from shared.utils.logger import get_logger
 
 logger = get_logger("guardrail_service")

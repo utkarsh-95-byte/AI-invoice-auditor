@@ -1,8 +1,7 @@
 """Reporting Specialist Agent (Google ADK + A2A)."""
 
-import json
-import httpx
-from typing import Dict, Any
+from typing import Any, Dict
+
 from agents.base_a2a import BaseA2AServer
 from shared.config.settings import get_settings
 from shared.utils.logger import get_logger
@@ -22,9 +21,7 @@ server = BaseA2AServer(
 
 def handle_reporting_task(report_data: Dict[str, Any], **kwargs) -> Dict[str, Any]:
     """Execute reporting task using Reporting MCP tools."""
-    from mcp_servers.reporting_audit_mcp.server import (
-        format_recommendation, generate_json_report, generate_html_report
-    )
+    from mcp_servers.reporting_audit_mcp.server import format_recommendation, generate_html_report, generate_json_report
 
     discrepancies = report_data.get("discrepancies", [])
     missing_fields = report_data.get("missing_fields", [])

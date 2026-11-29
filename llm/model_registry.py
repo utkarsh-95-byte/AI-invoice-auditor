@@ -1,6 +1,5 @@
 """Model aliases and provider configuration registry."""
 
-from typing import Dict, Any
 from shared.config.settings import get_settings
 
 

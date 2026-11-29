@@ -1,7 +1,8 @@
 """Input guardrail verifying input length, violence, and injection."""
 
 import re
-from typing import Tuple, Dict, Any
+from typing import Any, Dict, Tuple
+
 from guardrails.prompt_injection_guard import PromptInjectionGuard
 
 

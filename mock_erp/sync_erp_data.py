@@ -1,8 +1,9 @@
 """Sync Mock ERP master data from ERP_mockdata JSON files to PostgreSQL erp schema."""
 
-import os
 import json
+import os
 from datetime import date
+
 from shared.utils.logger import get_logger
 
 logger = get_logger("sync_erp_data")
@@ -117,7 +118,7 @@ def sync_all_erp_data(dsn: str = None) -> bool:
                     po_num = p["po_number"]
                     vendor_id = p["vendor_id"]
                     lines = p.get("line_items", [])
-                    total = sum(float(l.get("qty", 0)) * float(l.get("unit_price", 0)) for l in lines)
+                    total = sum(float(item.get("qty", 0)) * float(item.get("unit_price", 0)) for item in lines)
                     po_curr = lines[0].get("currency", "USD") if lines else "USD"
 
                     cur.execute("""

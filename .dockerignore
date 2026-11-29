@@ -19,9 +19,16 @@ storage/reports/*
 !storage/processed/.gitkeep
 !storage/reports/.gitkeep
 .pytest_cache
+.ruff_cache
+.mypy_cache
 .coverage
 coverage.xml
 htmlcov
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+.github
 extra_folder
 tests
 docs

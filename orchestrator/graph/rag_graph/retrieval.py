@@ -1,8 +1,9 @@
 """Agent 8: Retrieval Agent."""
 
-from typing import Dict, Any, List, Optional
-from orchestrator.clients.mcp_client import MCPClient
+from typing import Any, Dict, List, Optional
+
 from observability.langfuse import get_tracker
+from orchestrator.clients.mcp_client import MCPClient
 from shared.utils.logger import get_logger
 
 logger = get_logger("retrieval_agent")

@@ -1,15 +1,16 @@
 """RAG and Query LangGraph Subgraph."""
 
-import re
-from typing import Dict, Any
-from langgraph.graph import StateGraph, END
-from orchestrator.graph.state import QueryGraphState
-from orchestrator.graph.rag_graph.retrieval import RetrievalAgent
+from typing import Any, Dict
+
+from langgraph.graph import END, StateGraph
+
+from cache.rag_cache import RAGCache
+from guardrails.guardrail_service import GuardrailService
 from orchestrator.graph.rag_graph.augmentation import AugmentationAgent
 from orchestrator.graph.rag_graph.generation import GenerationAgent
 from orchestrator.graph.rag_graph.reflection import ReflectionAgent
-from guardrails.guardrail_service import GuardrailService
-from cache.rag_cache import RAGCache
+from orchestrator.graph.rag_graph.retrieval import RetrievalAgent
+from orchestrator.graph.state import QueryGraphState
 from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
 from shared.config.settings import get_settings
 from shared.utils.logger import get_logger
@@ -55,7 +56,6 @@ def classify_and_guard_node(state: QueryGraphState) -> Dict[str, Any]:
 def sql_query_node(state: QueryGraphState) -> Dict[str, Any]:
     """Execute safe parameterized SQL/repository query with AI synthesis for structured requests."""
     question = state["question"]
-    invoice_id = state.get("invoice_id")
 
     # Augment real-time PostgreSQL context
     context = augmentation_agent.augment_context(question, [])

@@ -1,11 +1,13 @@
 """Validation and ERP MCP Server."""
 
 import os
+from typing import Any, Dict
+
 import yaml
-from shared.utils.http import HttpClient
-from typing import Dict, Any, List
+
 from mcp_servers.base_mcp import BaseMCPServer
 from shared.config.settings import get_settings
+from shared.utils.http import HttpClient
 from shared.utils.logger import get_logger
 
 logger = get_logger("validation_erp_mcp")
@@ -66,7 +68,7 @@ def validate_invoice_totals(invoice_data: Dict[str, Any]) -> Dict[str, Any]:
     stated_total = float(invoice_data.get("total_amount") or 0.0)
     tax = float(invoice_data.get("tax_amount") or 0.0)
 
-    calculated_subtotal = sum(float(l.get("line_total") or (float(l.get("quantity", 0)) * float(l.get("unit_price", 0)))) for l in line_items)
+    calculated_subtotal = sum(float(item.get("line_total") or (float(item.get("quantity", 0)) * float(item.get("unit_price", 0)))) for item in line_items)
     calculated_total = calculated_subtotal + tax
 
     diff = abs(calculated_total - stated_total)
@@ -207,8 +209,8 @@ def calculate_discrepancies(invoice_data: Dict[str, Any], po_data: Dict[str, Any
     # 3. Line items comparison (match by line_number or item_code)
     inv_lines = invoice_data.get("line_items", [])
     po_lines = po_data.get("line_items", [])
-    po_by_num = {l["line_number"]: l for l in po_lines}
-    po_by_sku = {l.get("sku_code"): l for l in po_lines if l.get("sku_code")}
+    po_by_num = {item["line_number"]: item for item in po_lines}
+    po_by_sku = {item.get("sku_code"): item for item in po_lines if item.get("sku_code")}
 
     for inv_line in inv_lines:
         line_num = inv_line.get("line_number")

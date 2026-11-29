@@ -2,21 +2,20 @@
 
 import json
 import logging
-import os
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
-from shared.config.settings import Settings, reset_settings_cache
-from shared.exceptions import A2AError, LiteLLMError, MCPError
-from shared.utils.http import HttpClient, SimpleResponse
-from shared.utils.logger import StructuredJsonFormatter
 from observability.tracing import (
     set_current_correlation_id,
     set_current_request_id,
     set_current_trace_id,
 )
+from shared.config.settings import Settings, reset_settings_cache
+from shared.exceptions import A2AError, LiteLLMError, MCPError
+from shared.utils.http import HttpClient, SimpleResponse
+from shared.utils.logger import StructuredJsonFormatter
 
 
 @pytest.fixture(autouse=True)
@@ -140,8 +139,8 @@ def test_litellm_validates_json_response_format(monkeypatch):
 
 def test_mcp_and_a2a_fail_fast_in_production(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
-    from orchestrator.clients.mcp_client import MCPClient
     from orchestrator.clients.a2a_client import A2AClient
+    from orchestrator.clients.mcp_client import MCPClient
 
     mcp = MCPClient()
     a2a = A2AClient()
@@ -183,8 +182,8 @@ def test_api_security_headers_and_auth(monkeypatch):
 
 
 def test_upload_rejects_invalid_extension_and_empty_file(monkeypatch, tmp_path):
-    import orchestrator.main as main_mod
     import orchestrator.api.invoices as inv_mod
+    import orchestrator.main as main_mod
     monkeypatch.setattr(main_mod.settings, "api_auth_key", None)
     monkeypatch.setattr(inv_mod.settings, "incoming_dir", str(tmp_path))
 

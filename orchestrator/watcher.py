@@ -1,10 +1,11 @@
 """Filesystem watcher background service monitoring incoming directory."""
 
 import os
+import threading
 import time
 import uuid
-import threading
 from collections import deque
+
 from orchestrator.graph.main_graph import invoice_graph
 from shared.config.settings import get_settings
 from shared.utils.logger import get_logger

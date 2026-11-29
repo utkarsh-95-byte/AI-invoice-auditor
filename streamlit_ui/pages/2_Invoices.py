@@ -1,9 +1,10 @@
 """Invoices Upload and Management Page."""
 
-import streamlit as st
 import pandas as pd
+import streamlit as st
+
 from streamlit_ui.api_client import OrchestratorAPIClient
-from streamlit_ui.style import apply_custom_style, render_sidebar, get_recommendation_badge, get_status_badge
+from streamlit_ui.style import apply_custom_style, get_recommendation_badge, get_status_badge, render_sidebar
 
 st.set_page_config(page_title="Invoices | AI Invoice Auditor", page_icon="📄", layout="wide")
 apply_custom_style()
@@ -56,7 +57,7 @@ with st.expander("📤 Ingest New Invoice Document", expanded=True):
                     - **Billed Total:** {exist.get('currency', 'USD')} {float(exist.get('total_amount') or 0.0):,.2f}
                     - **Current Status:** `{exist.get('validation_status', 'N/A')}` | **Recommendation:** `{exist.get('recommendation', 'N/A')}`
                     - **Initial Ingestion Date:** {str(exist.get('processed_at', ''))[:19]}
-                    
+
                     *Zero duplicate records were created. To re-audit or view reports, select this invoice below.*
                     """)
                 else:
@@ -66,7 +67,7 @@ with st.expander("📤 Ingest New Invoice Document", expanded=True):
                     requires_review = res.get("requires_human_review", False)
 
                     if requires_review or rec == "MANUAL_REVIEW":
-                        st.warning(f"⚠️ **Invoice Ingested — Forwarded to Human Review (Review Round #1)**")
+                        st.warning("⚠️ **Invoice Ingested — Forwarded to Human Review (Review Round #1)**")
                         st.markdown(f"""
                         - **Invoice ID:** `{inv_id}`
                         - **Identified Discrepancies:** {len(discrepancies)} variance(s) flagged against ERP records.
@@ -75,7 +76,7 @@ with st.expander("📤 Ingest New Invoice Document", expanded=True):
                         if st.button("👉 Proceed to Human Review Console", type="primary"):
                             st.switch_page("pages/3_Invoice_Review.py")
                     else:
-                        st.success(f"✅ **Invoice Ingested & Approved!** Zero discrepancies detected.")
+                        st.success("✅ **Invoice Ingested & Approved!** Zero discrepancies detected.")
                         st.markdown(f"- **Invoice ID:** `{inv_id}` | **Status:** `APPROVED`")
 
 st.divider()
@@ -144,8 +145,8 @@ else:
                         <div class="discrepancy-title">⚠️ {d.get('field_name', '').upper()}: {sev} VARIANCE</div>
                         <div class="discrepancy-desc">{d.get('description', '')}</div>
                         <div style="font-size: 0.825rem; color: #475569; margin-top: 0.35rem;">
-                            <strong>Invoice Value:</strong> <code>{d.get('invoice_value')}</code> | 
-                            <strong>ERP Expected Value:</strong> <code>{d.get('erp_value')}</code> | 
+                            <strong>Invoice Value:</strong> <code>{d.get('invoice_value')}</code> |
+                            <strong>ERP Expected Value:</strong> <code>{d.get('erp_value')}</code> |
                             <strong>Deviation:</strong> {d.get('deviation_pct', 0.0):.2f}%
                         </div>
                     </div>

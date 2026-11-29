@@ -1,9 +1,14 @@
 """Operations Dashboard Page."""
 
-import streamlit as st
 import pandas as pd
+import streamlit as st
+
 from streamlit_ui.api_client import OrchestratorAPIClient
-from streamlit_ui.style import apply_custom_style, render_kpi, render_sidebar, get_recommendation_badge, get_status_badge
+from streamlit_ui.style import (
+    apply_custom_style,
+    render_kpi,
+    render_sidebar,
+)
 
 st.set_page_config(page_title="Dashboard | AI Invoice Auditor", page_icon="📊", layout="wide")
 apply_custom_style()

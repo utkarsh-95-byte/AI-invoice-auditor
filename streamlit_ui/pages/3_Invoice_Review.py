@@ -1,9 +1,10 @@
 """Human-in-the-Loop Review & Approval Console."""
 
-import streamlit as st
 import pandas as pd
+import streamlit as st
+
 from streamlit_ui.api_client import OrchestratorAPIClient
-from streamlit_ui.style import apply_custom_style, render_sidebar, get_recommendation_badge, get_status_badge
+from streamlit_ui.style import apply_custom_style, get_recommendation_badge, get_status_badge, render_sidebar
 
 st.set_page_config(page_title="Human Review | AI Invoice Auditor", page_icon="⚖️", layout="wide")
 apply_custom_style()
@@ -82,8 +83,8 @@ else:
                     <div>
                         <h3 style="margin: 0; color: #1e293b; font-size: 1.35rem;">Reviewing Invoice: {inv.get('invoice_number', 'N/A')}</h3>
                         <div style="color: #64748b; font-size: 0.9rem; margin-top: 0.25rem;">
-                            Vendor: <strong>{inv.get('vendor_name', 'N/A')}</strong> &nbsp;|&nbsp; 
-                            PO: <code>{inv.get('po_number', 'N/A')}</code> &nbsp;|&nbsp; 
+                            Vendor: <strong>{inv.get('vendor_name', 'N/A')}</strong> &nbsp;|&nbsp;
+                            PO: <code>{inv.get('po_number', 'N/A')}</code> &nbsp;|&nbsp;
                             Current Cycle: <strong style="color: #2563eb;">Round #{current_round}</strong>
                         </div>
                     </div>
@@ -110,8 +111,8 @@ else:
                         <div class="discrepancy-title">⚠️ {d.get('field_name', '').upper()}: {sev} VARIANCE</div>
                         <div class="discrepancy-desc">{d.get('description', '')}</div>
                         <div style="font-size: 0.85rem; color: #475569; margin-top: 0.4rem;">
-                            <strong>Invoice Stated:</strong> <code>{d.get('invoice_value')}</code> &nbsp;|&nbsp; 
-                            <strong>ERP Expected:</strong> <code>{d.get('erp_value')}</code> &nbsp;|&nbsp; 
+                            <strong>Invoice Stated:</strong> <code>{d.get('invoice_value')}</code> &nbsp;|&nbsp;
+                            <strong>ERP Expected:</strong> <code>{d.get('erp_value')}</code> &nbsp;|&nbsp;
                             <strong>Variance:</strong> {d.get('deviation_pct', 0.0):.2f}%
                         </div>
                     </div>

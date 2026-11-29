@@ -1,0 +1,75 @@
+[project]
+name = "ai-invoice-auditor"
+version = "0.2.0"
+description = "Production-grade agentic AI invoice auditor with LangGraph, Google ADK, A2A, MCP, and LiteLLM"
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+exclude = [
+    ".git",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    "extra_folder",
+    "storage",
+    "ERP_mockdata",
+    "database",
+]
+
+[tool.ruff.lint]
+# E: pycodestyle errors, F: pyflakes (unused imports/vars, undefined names),
+# I: isort (import ordering), W: pycodestyle warnings, B: flake8-bugbear
+select = ["E", "F", "I", "W"]
+ignore = [
+    "E501",  # Line length handled by formatter; avoid noisy diffs on existing prompt/SQL strings
+]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+    "agents",
+    "cache",
+    "guardrails",
+    "llm",
+    "mcp_servers",
+    "mock_erp",
+    "observability",
+    "orchestrator",
+    "shared",
+    "streamlit_ui",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+
+[tool.coverage.run]
+source = [
+    "agents",
+    "cache",
+    "guardrails",
+    "llm",
+    "mcp_servers",
+    "mock_erp",
+    "observability",
+    "orchestrator",
+    "shared",
+]
+omit = [
+    "tests/*",
+    "*/__init__.py",
+    "streamlit_ui/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+]

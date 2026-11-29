@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """Generate direcotry_explain.pdf for Capstone Project Defense."""
 
-import os
 import sys
-from reportlab.lib.pagesizes import letter
+
 from reportlab.lib import colors
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, KeepTogether, HRFlowable
-)
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.pdfgen import canvas
+from reportlab.platypus import HRFlowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
 
 class NumberedCanvas(canvas.Canvas):
     """Two-pass canvas to dynamically compute and print total page numbers."""
@@ -33,19 +32,19 @@ class NumberedCanvas(canvas.Canvas):
         self.saveState()
         self.setFont("Helvetica", 8)
         self.setFillColor(colors.HexColor("#64748B"))
-        
+
         # Header (pages > 1)
         if self._pageNumber > 1:
             self.drawString(54, 750, "AI Invoice Auditor — Codebase Directory & Reviewer Navigation Guide")
             self.setStrokeColor(colors.HexColor("#CBD5E1"))
             self.setLineWidth(0.5)
             self.line(54, 745, 558, 745)
-            
+
         # Footer
         self.setStrokeColor(colors.HexColor("#CBD5E1"))
         self.setLineWidth(0.5)
         self.line(54, 45, 558, 45)
-        
+
         footer_text = "Capstone Defense Preparation — Google ADK / LangGraph / A2A / MCP / Langfuse / Guardrails"
         self.drawString(54, 32, footer_text)
         page_str = f"Page {self._pageNumber} of {page_count}"
@@ -148,14 +147,6 @@ def build_pdf(output_path: str):
         fontSize=7.5,
         leading=10,
         textColor=colors.HexColor("#0F172A")
-    )
-    box_text_style = ParagraphStyle(
-        "BoxText",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=8,
-        leading=11.5,
-        textColor=colors.HexColor("#1E3A8A")
     )
 
     story = []

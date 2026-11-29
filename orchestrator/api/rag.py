@@ -1,9 +1,10 @@
 """RAG Question Answering and Index Recovery API endpoints."""
 
 from fastapi import APIRouter
-from shared.schemas.rag import QuestionRequest, QueryResponse
+
 from orchestrator.graph.rag_graph.graph import query_graph
 from orchestrator.graph.rag_graph.indexing import IndexingAgent
+from shared.schemas.rag import QueryResponse, QuestionRequest
 
 router = APIRouter(prefix="/query", tags=["Query and RAG"])
 indexing_agent = IndexingAgent()

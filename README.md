@@ -73,16 +73,22 @@ docker compose down
 
 ---
 
-## 3. Automated Testing
+## 3. Automated Testing & CI Pipeline
 
-Run the full test suite inside the `agent-orchestrator` container:
+Run the full unit test suite inside the `agent-orchestrator` container:
 ```bash
-docker exec agent-orchestrator pytest -v tests/
+docker exec agent-orchestrator pytest -v tests/unit/
 ```
-Run fast unit/security/reliability tests without live external dependencies:
+Run integration tests against PostgreSQL, Redis, and Qdrant:
 ```bash
-docker exec agent-orchestrator pytest -v tests/unit/test_production_readiness.py tests/unit/test_hashing_and_guardrails.py
+docker exec agent-orchestrator pytest -v tests/integration/
 ```
+Run Ruff linting locally:
+```bash
+pip install -r requirements-dev.txt
+ruff check .
+```
+For full CI/CD architecture, GitHub Actions jobs, security scanning policy, and branch protection setup, see [docs/CI_PIPELINE.md](docs/CI_PIPELINE.md).
 
 ---
 

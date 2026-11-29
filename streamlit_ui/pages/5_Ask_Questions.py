@@ -1,6 +1,7 @@
 """Ask Questions & Document RAG Interface."""
 
 import streamlit as st
+
 from streamlit_ui.api_client import OrchestratorAPIClient
 from streamlit_ui.style import apply_custom_style, render_sidebar
 
@@ -105,7 +106,7 @@ if submit_btn or (st.session_state["user_query_input"] and question == st.sessio
                 with meta_col1:
                     st.caption(f"**Query Engine:** `{routing_type}` (Deterministic + Semantic)")
                 with meta_col2:
-                    st.caption(f"**Data Authority:** Real-time PostgreSQL System of Record")
+                    st.caption("**Data Authority:** Real-time PostgreSQL System of Record")
                 with meta_col3:
                     cache_status = "Cache Hit (Instant)" if res.get("cache_hit") else "Live Vector Search"
                     st.caption(f"**Inference:** `{cache_status}`")

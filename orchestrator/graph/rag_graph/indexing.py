@@ -1,12 +1,13 @@
 """Agent 7: Indexing Agent."""
 
 import uuid
-from typing import Dict, Any, List
+from typing import Any, Dict
+
+from observability.langfuse import get_tracker
 from orchestrator.clients.mcp_client import MCPClient
 from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
 from shared.config.settings import get_settings
 from shared.utils.logger import get_logger
-from observability.langfuse import get_tracker
 
 logger = get_logger("indexing_agent")
 
@@ -78,7 +79,7 @@ class IndexingAgent:
         indexed_count = 0
         try:
             from qdrant_client import QdrantClient
-            from qdrant_client.http.models import PointStruct, VectorParams, Distance
+            from qdrant_client.http.models import Distance, PointStruct, VectorParams
 
             client = QdrantClient(host=self.settings.qdrant_host, port=self.settings.qdrant_port, timeout=3.0)
 

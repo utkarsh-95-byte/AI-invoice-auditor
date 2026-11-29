@@ -1,8 +1,9 @@
 """Guardrail policies and configuration."""
 
 import os
+from typing import Any, Dict
+
 import yaml
-from typing import List, Dict, Any
 
 
 def load_guardrail_policy(config_path: str = "configs/guardrails.yaml") -> Dict[str, Any]:

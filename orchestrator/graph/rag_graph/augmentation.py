@@ -1,10 +1,11 @@
 """Agent 9: Augmentation Agent."""
 
-from typing import Dict, Any, List
-from orchestrator.clients.mcp_client import MCPClient
-from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
+from typing import Any, Dict, List
+
 from guardrails.guardrail_service import GuardrailService
 from observability.langfuse import get_tracker
+from orchestrator.clients.mcp_client import MCPClient
+from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
 
 
 class AugmentationAgent:

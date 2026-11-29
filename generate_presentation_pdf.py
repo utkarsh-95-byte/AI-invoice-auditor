@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """Generate presentation_defense_master_guide.pdf for Capstone Project Defense."""
 
-import os
 import sys
-from reportlab.lib.pagesizes import letter
+
 from reportlab.lib import colors
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, KeepTogether, HRFlowable
-)
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.pdfgen import canvas
+from reportlab.platypus import HRFlowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
 
 class NumberedCanvas(canvas.Canvas):
     """Two-pass canvas to dynamically compute and print total page numbers."""
@@ -33,19 +32,19 @@ class NumberedCanvas(canvas.Canvas):
         self.saveState()
         self.setFont("Helvetica", 8)
         self.setFillColor(colors.HexColor("#64748B"))
-        
+
         # Header (pages > 1)
         if self._pageNumber > 1:
             self.drawString(54, 752, "AI Invoice Auditor — Presentation & Defense Master Guide")
             self.setStrokeColor(colors.HexColor("#CBD5E1"))
             self.setLineWidth(0.5)
             self.line(54, 747, 558, 747)
-            
+
         # Footer
         self.setStrokeColor(colors.HexColor("#CBD5E1"))
         self.setLineWidth(0.5)
         self.line(54, 45, 558, 45)
-        
+
         footer_text = "Capstone Presentation & Defense — A2A / MCP / Langfuse / Guardrails / LangGraph"
         self.drawString(54, 32, footer_text)
         page_str = f"Page {self._pageNumber} of {page_count}"

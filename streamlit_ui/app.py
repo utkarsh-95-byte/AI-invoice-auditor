@@ -1,6 +1,7 @@
 """Streamlit Application Main Shell."""
 
 import streamlit as st
+
 from streamlit_ui.api_client import OrchestratorAPIClient
 from streamlit_ui.style import apply_custom_style, render_kpi, render_sidebar
 

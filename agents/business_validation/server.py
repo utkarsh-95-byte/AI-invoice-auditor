@@ -1,10 +1,11 @@
 """Business Validation Specialist Agent (Google ADK + A2A)."""
 
 import json
-from shared.utils.http import HttpClient
-from typing import Dict, Any
+from typing import Any, Dict
+
 from agents.base_a2a import BaseA2AServer
 from shared.config.settings import get_settings
+from shared.utils.http import HttpClient
 from shared.utils.logger import get_logger
 
 logger = get_logger("business_validation_agent")
@@ -54,7 +55,7 @@ def handle_business_validation_task(invoice_data: Dict[str, Any], **kwargs) -> D
         logger.debug(f"Calling validation MCP failed ({e}). Attempting direct mock fallback.")
 
     if not po_data:
-        from mcp_servers.validation_erp_mcp.server import get_purchase_order, calculate_discrepancies
+        from mcp_servers.validation_erp_mcp.server import calculate_discrepancies, get_purchase_order
         po_res = get_purchase_order(po_number)
         if po_res.get("found"):
             po_data = po_res.get("po_data")

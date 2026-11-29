@@ -1,8 +1,8 @@
 """Agent 10: Generation Agent."""
 
 from llm.client import get_llm_client
-from shared.config.settings import get_settings
 from observability.langfuse import get_tracker
+from shared.config.settings import get_settings
 
 
 class GenerationAgent:

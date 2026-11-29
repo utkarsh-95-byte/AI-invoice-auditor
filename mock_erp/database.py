@@ -1,8 +1,9 @@
 """Mock ERP Database access layer."""
 
 import os
-from typing import Optional, Dict, Any, List
 from datetime import date
+from typing import Any, Dict, Optional
+
 from shared.utils.logger import get_logger
 
 logger = get_logger("mock_erp_database")

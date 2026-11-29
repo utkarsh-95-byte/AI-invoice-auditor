@@ -1,19 +1,21 @@
 """LangGraph nodes for Invoice Processing Workflow."""
 
-import os
-import json
-import uuid
 import hashlib
-from typing import Dict, Any
+import json
+import os
+import uuid
+from typing import Any, Dict
+
 from langgraph.types import interrupt
-from orchestrator.graph.state import InvoiceGraphState
-from orchestrator.clients.mcp_client import MCPClient
+
+from observability.langfuse import get_tracker
 from orchestrator.clients.a2a_client import A2AClient
-from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
+from orchestrator.clients.mcp_client import MCPClient
 from orchestrator.graph.rag_graph.indexing import IndexingAgent
+from orchestrator.graph.state import InvoiceGraphState
+from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
 from shared.config.settings import get_settings
 from shared.utils.logger import get_logger
-from observability.langfuse import get_tracker
 
 logger = get_logger("invoice_nodes")
 
@@ -223,7 +225,6 @@ def business_validation_node(state: InvoiceGraphState) -> Dict[str, Any]:
     )
 
     discrepancies = res.get("discrepancies", [])
-    is_valid = res.get("is_valid", False)
 
     return {
         "business_validation": res,

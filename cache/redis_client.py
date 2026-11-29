@@ -1,6 +1,7 @@
 """Redis client and ephemeral cache connection management."""
 
 from typing import Optional
+
 from shared.config.settings import get_settings
 from shared.utils.logger import get_logger
 
