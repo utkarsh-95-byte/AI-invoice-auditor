@@ -109,7 +109,7 @@ def test_qdrant_collection_upsert_and_search():
     """Verify Qdrant connectivity, collection creation, vector upsert, search, and cleanup."""
     reset_settings_cache()
     settings = get_settings()
-    client = QdrantClient(host=settings.qdrant_host, port=settings.qdrant_port, timeout=5)
+    client = QdrantClient(host=settings.qdrant_host, port=settings.qdrant_port, timeout=15)
 
     _wait_for(lambda: client.get_collections() is not None, label="Qdrant")
 
