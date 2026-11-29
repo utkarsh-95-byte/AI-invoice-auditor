@@ -1,0 +1,447 @@
+# ==============================================================================
+# AI Invoice Auditor — Standalone Production Deployment Compose File
+# ==============================================================================
+# Deploys all 15 services using prebuilt GHCR images without source code or
+# local Docker builds.
+#
+# Required files on destination host:
+#   1. docker-compose.deploy.yml
+#   2. .env (copied from .env.deploy.example with production secrets & IMAGE_TAG)
+#   3. database/init/*.sql (for initial PostgreSQL schema/seed creation)
+#
+# Usage:
+#   docker compose -f docker-compose.deploy.yml pull
+#   docker compose -f docker-compose.deploy.yml up -d
+# ==============================================================================
+
+x-prod-logging: &prod-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-prod-security: &prod-security
+  security_opt:
+    - no-new-privileges:true
+  stop_grace_period: 20s
+  restart: always
+  logging: *prod-logging
+
+networks:
+  invoice-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  qdrant_data:
+  redis_data:
+  app_storage:
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-invoice_auditor}
+      POSTGRES_USER: ${POSTGRES_USER:-invoice_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - invoice-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-invoice_user} -d ${POSTGRES_DB:-invoice_auditor}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: always
+    logging: *prod-logging
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - invoice-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: always
+    logging: *prod-logging
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  qdrant:
+    image: qdrant/qdrant:v1.11.0
+    container_name: qdrant
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - invoice-network
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 3 bash -c '</dev/tcp/localhost/6333' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: always
+    logging: *prod-logging
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  litellm:
+    image: ${LITELLM_IMAGE_REF:-${LITELLM_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-litellm}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: litellm
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY must be set}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY must be set}
+    networks:
+      - invoice-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:4000/health/liveliness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 640M
+
+  mock-erp:
+    image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: mock-erp
+    command: ["uvicorn", "mock_erp.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-invoice_user}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-invoice_auditor}
+    networks:
+      - invoice-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  # MCP Servers (5)
+  document-mcp:
+    image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: document-mcp
+    command: ["uvicorn", "mcp_servers.document_mcp.server:app", "--host", "0.0.0.0", "--port", "8101"]
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      LLM_FALLBACK_ENABLED: "false"
+      LITELLM_BASE_URL: http://litellm:4000
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY must be set}
+    volumes:
+      - app_storage:/app/storage
+    networks:
+      - invoice-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8101/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  translation-mcp:
+    image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: translation-mcp
+    command: ["uvicorn", "mcp_servers.translation_mcp.server:app", "--host", "0.0.0.0", "--port", "8102"]
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      LLM_FALLBACK_ENABLED: "false"
+      REDIS_URL: redis://redis:6379/0
+      LITELLM_BASE_URL: http://litellm:4000
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY must be set}
+    networks:
+      - invoice-network
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8102/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  validation-erp-mcp:
+    image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: validation-erp-mcp
+    command: ["uvicorn", "mcp_servers.validation_erp_mcp.server:app", "--host", "0.0.0.0", "--port", "8103"]
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      MOCK_ERP_URL: http://mock-erp:8000
+    networks:
+      - invoice-network
+    depends_on:
+      mock-erp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8103/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  rag-mcp:
+    image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: rag-mcp
+    command: ["uvicorn", "mcp_servers.rag_mcp.server:app", "--host", "0.0.0.0", "--port", "8104"]
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      LLM_FALLBACK_ENABLED: "false"
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6333
+      LITELLM_BASE_URL: http://litellm:4000
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY must be set}
+    networks:
+      - invoice-network
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8104/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  reporting-audit-mcp:
+    image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: reporting-audit-mcp
+    command: ["uvicorn", "mcp_servers.reporting_audit_mcp.server:app", "--host", "0.0.0.0", "--port", "8105"]
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+    networks:
+      - invoice-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8105/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  # Google ADK A2A Specialist Agents (3)
+  translation-agent:
+    image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: translation-agent
+    command: ["uvicorn", "agents.translation.server:app", "--host", "0.0.0.0", "--port", "9001"]
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      TRANSLATION_MCP_URL: http://translation-mcp:8102
+    networks:
+      - invoice-network
+    depends_on:
+      translation-mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9001/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  business-validation-agent:
+    image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: business-validation-agent
+    command: ["uvicorn", "agents.business_validation.server:app", "--host", "0.0.0.0", "--port", "9002"]
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      VALIDATION_MCP_URL: http://validation-erp-mcp:8103
+    networks:
+      - invoice-network
+    depends_on:
+      validation-erp-mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9002/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  reporting-agent:
+    image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: reporting-agent
+    command: ["uvicorn", "agents.reporting.server:app", "--host", "0.0.0.0", "--port", "9003"]
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      REPORTING_MCP_URL: http://reporting-audit-mcp:8105
+    networks:
+      - invoice-network
+    depends_on:
+      reporting-audit-mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9003/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  # Agent Orchestrator (LangGraph + FastAPI)
+  agent-orchestrator:
+    image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: agent-orchestrator
+    command: ["uvicorn", "orchestrator.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "15"]
+    ports:
+      - "${ORCHESTRATOR_PORT:-8000}:8000"
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      LLM_FALLBACK_ENABLED: ${LLM_FALLBACK_ENABLED:-false}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-invoice_auditor}
+      POSTGRES_USER: ${POSTGRES_USER:-invoice_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379/0
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6333
+      LITELLM_BASE_URL: http://litellm:4000
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY must be set}
+      TRANSLATION_AGENT_URL: http://translation-agent:9001
+      BUSINESS_VALIDATION_AGENT_URL: http://business-validation-agent:9002
+      REPORTING_AGENT_URL: http://reporting-agent:9003
+      DOCUMENT_MCP_URL: http://document-mcp:8101
+      TRANSLATION_MCP_URL: http://translation-mcp:8102
+      VALIDATION_MCP_URL: http://validation-erp-mcp:8103
+      RAG_MCP_URL: http://rag-mcp:8104
+      REPORTING_MCP_URL: http://reporting-audit-mcp:8105
+      MOCK_ERP_URL: http://mock-erp:8000
+      INCOMING_DIR: /app/storage/incoming
+      PROCESSED_DIR: /app/storage/processed
+      REPORTS_DIR: /app/storage/reports
+      RAI_ENABLED: "true"
+      RAI_VIOLENCE_ENABLED: "true"
+      RAI_VIOLENCE_THRESHOLD: 0.5
+    volumes:
+      - app_storage:/app/storage
+    networks:
+      - invoice-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      mock-erp:
+        condition: service_healthy
+      translation-agent:
+        condition: service_healthy
+      business-validation-agent:
+        condition: service_healthy
+      reporting-agent:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # Streamlit UI
+  streamlit-ui:
+    image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}
+    container_name: streamlit-ui
+    command: ["streamlit", "run", "streamlit_ui/app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+    ports:
+      - "${STREAMLIT_PORT:-8501}:8501"
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      AGENT_BASE_URL: http://agent-orchestrator:8000
+      STREAMLIT_SERVER_HEADLESS: "true"
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+    networks:
+      - invoice-network
+    depends_on:
+      agent-orchestrator:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8501/_stcore/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 256M

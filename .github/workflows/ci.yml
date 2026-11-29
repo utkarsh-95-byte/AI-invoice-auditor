@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*.*.*"
   pull_request:
     branches:
       - main
@@ -19,7 +21,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   PYTHON_VERSION: "3.11"
@@ -443,3 +445,96 @@ jobs:
           done
 
           echo "All required CI checks passed."
+
+  # ---------------------------------------------------------------------------
+  # 9. Publish Verified Images to GitHub Container Registry (GHCR)
+  # ---------------------------------------------------------------------------
+  publish-images:
+    name: Publish Images to GHCR
+    needs:
+      - changes
+      - code-quality
+      - unit-tests
+      - integration-tests
+      - dependency-security
+      - secret-scanning
+      - docker-build
+      - container-security
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) &&
+      needs.changes.result == 'success' &&
+      needs.code-quality.result == 'success' &&
+      needs.unit-tests.result == 'success' &&
+      needs.integration-tests.result == 'success' &&
+      needs.dependency-security.result == 'success' &&
+      needs.secret-scanning.result == 'success' &&
+      needs.docker-build.result == 'success' &&
+      needs.container-security.result == 'success'
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: app
+            dockerfile: docker/app.Dockerfile
+            description: "Shared Python application image (orchestrator, agents, MCPs, mock-erp, streamlit)"
+          - image: litellm
+            dockerfile: docker/litellm.Dockerfile
+            description: "LiteLLM proxy gateway image"
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate OCI metadata and tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/utkarsh-95-byte/ai-invoice-auditor-${{ matrix.image }}
+          tags: |
+            type=sha,prefix=,format=long
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=${{ matrix.description }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Publish ${{ matrix.image }} image from verified Buildx cache
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+
+      - name: Write GHCR publishing summary
+        run: |
+          {
+            echo "### Published \`ai-invoice-auditor-${{ matrix.image }}\`"
+            echo "- **Registry Image:** \`ghcr.io/utkarsh-95-byte/ai-invoice-auditor-${{ matrix.image }}\`"
+            echo "- **Immutable Digest:** \`${{ steps.push.outputs.digest }}\`"
+            echo "- **Commit SHA:** \`${{ github.sha }}\`"
+            echo "- **Tags:**"
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

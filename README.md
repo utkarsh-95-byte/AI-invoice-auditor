@@ -89,6 +89,7 @@ pip install -r requirements-dev.txt
 ruff check .
 ```
 For full CI/CD architecture, GitHub Actions jobs, security scanning policy, and branch protection setup, see [docs/CI_PIPELINE.md](docs/CI_PIPELINE.md).
+For GHCR image publishing, prebuilt standalone deployment (`docker-compose.deploy.yml`), and rollback instructions, see [docs/CONTAINER_REGISTRY.md](docs/CONTAINER_REGISTRY.md).
 
 ---
 
