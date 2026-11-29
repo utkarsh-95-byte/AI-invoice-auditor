@@ -48,10 +48,10 @@ trigger           +--> integration-tests (PG + Redis + Qdrant) -----+--> ci-stat
 | `secret-scanning` | Secret Scanning | None | 10m | Gitleaks CLI scan across repository and full Git history |
 | `docker-build` | Docker Build Validation | `changes` | 25m | Compose config validation + Buildx matrix (`app`, `litellm`) for `linux/amd64` |
 | `container-security` | Container Vulnerability Scanning | `docker-build` | 20m | Trivy scan of built `app` and `litellm` images |
-| `ci-status` | CI Status Gate | All 7 jobs | 5m | Stable final check for GitHub branch protection |
+| `ci-status` | CI Status Gate | All 8 jobs | 5m | Stable final check for GitHub branch protection |
 
 ### How `ci-status` Handles Skipped vs. Failed Jobs
-- Mandatory jobs (`code-quality`, `unit-tests`, `integration-tests`, `dependency-security`, `secret-scanning`) **must** have `result == 'success'`.
+- Mandatory jobs (`changes`, `code-quality`, `unit-tests`, `integration-tests`, `dependency-security`, `secret-scanning`) **must** have `result == 'success'`.
 - Conditional jobs (`docker-build`, `container-security`) **must** have `result == 'success'` or `result == 'skipped'`.
 - If any job fails or is cancelled, `ci-status` exits `1`, blocking PR merge.
 
@@ -85,9 +85,9 @@ Tests are categorized with Pytest markers in `pytest.ini`:
 ## 6. Security Scanning Policy
 
 All scanners are free, open-source, and require no paid accounts:
-1. **Gitleaks (`v8.21.2`)**: Scans full Git history (`fetch-depth: 0`) with `--redact` so secrets are never printed to workflow logs. Any confirmed leak fails CI immediately.
+1. **Gitleaks (`v8.21.2`)**: Scans full Git history (`fetch-depth: 0`) with `--redact` so secrets are never printed to workflow logs. [`.gitleaks.toml`](../.gitleaks.toml) extends the default ruleset and allowlists only the two synthetic dummy test strings (`sk-1234567890abcdef1234...`) used to test log/trace redaction in `tests/unit/test_production_readiness.py` and `tests/unit/test_ci_coverage_gaps.py`. Any confirmed leak fails CI immediately.
 2. **`pip-audit`**: Audits `requirements.txt` against PyPI/OSV vulnerability advisories and uploads `pip-audit-report.json` (14-day retention). Currently runs in audit/advisory mode (`continue-on-error: true`) because `requirements.txt` pins major versions (`langgraph<0.3`, `pillow<11`, `fastapi<0.116`/`starlette`) with upstream major-version fixes (`langgraph 1.x`, `pillow 12/13`, `starlette 1.x`) that require dedicated compatibility testing before bumping.
-3. **Trivy (`0.30.0`)**: Scans `invoice-auditor-app:ci` and `invoice-auditor-litellm:ci` with `--ignore-unfixed`:
+3. **Trivy (`0.35.0`)**: Scans `invoice-auditor-app:ci` and `invoice-auditor-litellm:ci` with `--ignore-unfixed`:
    - `HIGH,MEDIUM` findings are reported as a non-blocking table for triage.
    - `CRITICAL` actionable (fixed) vulnerabilities fail the build (`exit-code: "1"`).
 

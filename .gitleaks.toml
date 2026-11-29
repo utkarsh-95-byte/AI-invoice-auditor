@@ -1,0 +1,16 @@
+title = "AI Invoice Auditor Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic dummy API key strings used strictly in unit tests for redaction verification"
+condition = "AND"
+paths = [
+    '''tests/unit/test_production_readiness\.py''',
+    '''tests/unit/test_ci_coverage_gaps\.py''',
+]
+regexTarget = "match"
+regexes = [
+    '''sk-1234567890abcdef1234(567890)?''',
+]
