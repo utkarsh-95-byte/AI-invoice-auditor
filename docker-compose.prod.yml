@@ -1,0 +1,207 @@
+# ==============================================================================
+# AI Invoice Auditor - Production Docker Compose Override
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# ==============================================================================
+
+x-prod-logging: &prod-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-prod-security: &prod-security
+  security_opt:
+    - no-new-privileges:true
+  stop_grace_period: 20s
+  restart: always
+  logging: *prod-logging
+
+volumes:
+  app_storage:
+
+services:
+  postgres:
+    ports: !reset []
+    volumes: !reset
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    restart: always
+    logging: *prod-logging
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  redis:
+    ports: !reset []
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    restart: always
+    logging: *prod-logging
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  qdrant:
+    ports: !reset []
+    restart: always
+    logging: *prod-logging
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  litellm:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 640M
+
+  mock-erp:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  document-mcp:
+    ports: !reset []
+    volumes: !reset
+      - app_storage:/app/storage
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      LLM_FALLBACK_ENABLED: "false"
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  translation-mcp:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      LLM_FALLBACK_ENABLED: "false"
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  validation-erp-mcp:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  rag-mcp:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      LLM_FALLBACK_ENABLED: "false"
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  reporting-audit-mcp:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  translation-agent:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  business-validation-agent:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  reporting-agent:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  agent-orchestrator:
+    ports:
+      - "${ORCHESTRATOR_PORT:-8000}:8000"
+    volumes: !reset
+      - app_storage:/app/storage
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      LLM_FALLBACK_ENABLED: ${LLM_FALLBACK_ENABLED:-false}
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  streamlit-ui:
+    ports:
+      - "${STREAMLIT_PORT:-8501}:8501"
+    volumes: !reset []
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      STREAMLIT_SERVER_HEADLESS: "true"
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+    <<: *prod-security
+    deploy:
+      resources:
+        limits:
+          memory: 256M

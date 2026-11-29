@@ -1,0 +1,46 @@
+model_list:
+  - model_name: invoice-reasoning
+    litellm_params:
+      # model: bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0
+      # aws_region_name: os.environ/AWS_REGION
+      model: gemini/gemini-3.5-flash
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: invoice-translation
+    litellm_params:
+      # model: bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0
+      # aws_region_name: os.environ/AWS_REGION
+      model: gemini/gemini-flash-lite-latest
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: rag-generation
+    litellm_params:
+      # model: bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0
+      # aws_region_name: os.environ/AWS_REGION
+      model: gemini/gemini-3.5-flash
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: rag-evaluation
+    litellm_params:
+      # model: bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0
+      # aws_region_name: os.environ/AWS_REGION
+      model: gemini/gemini-flash-lite-latest
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: invoice-embedding
+    litellm_params:
+      # model: bedrock/amazon.titan-embed-text-v1
+      # aws_region_name: os.environ/AWS_REGION
+      model: gemini/gemini-embedding-001
+      api_key: os.environ/GEMINI_API_KEY
+      dimensions: 1536
+
+litellm_settings:
+  drop_params: true
+  set_verbose: false
+  telemetry: false
+
+router_settings:
+  routing_strategy: simple-shuffle
+  timeout: 60
+  num_retries: 1

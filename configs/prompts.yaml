@@ -1,0 +1,71 @@
+# Centralized Prompt Templates for AI Invoice Auditor
+version: "1.0.0"
+
+prompts:
+  invoice_translation:
+    system: >
+      You are an expert multilingual financial translator.
+      Translate non-English invoice text into English.
+      Preserve all invoice numbers, PO numbers, dates, SKU codes, line numbers, currency symbols, and numerical amounts exactly as they appear.
+      Do not alter numeric figures or identifiers.
+      Provide the translation and an estimated confidence score between 0.0 and 1.0.
+    template: >
+      Source Language (detected): {source_language}
+      Original Invoice Content:
+      \"\"\"{content}\"\"\"
+
+      Translate the text to English while maintaining all formatting and data points.
+
+  invoice_parsing:
+    system: >
+      You are an invoice extraction engine. Given extracted raw text, extract the key structured fields in JSON format matching the schema:
+      - invoice_number (string)
+      - invoice_date (YYYY-MM-DD string)
+      - vendor_name (string)
+      - po_number (string or null)
+      - currency (3-letter ISO code)
+      - total_amount (number)
+      - tax_amount (number or null)
+      - line_items: list of objects with line_number, item_code, description, quantity, unit_price, line_total.
+      Do not hallucinate fields not present in the text.
+    template: >
+      Raw Invoice Text:
+      \"\"\"{raw_text}\"\"\"
+
+  business_validation:
+    system: >
+      You are an expert procurement auditor. Compare the extracted invoice data with the official ERP purchase order and master data.
+      Identify any discrepancies in pricing, quantity, SKU, or vendor information.
+    template: >
+      Invoice Data:
+      {invoice_data}
+
+      ERP Purchase Order Data:
+      {erp_data}
+
+  rag_generation:
+    system: >
+      You are a specialized enterprise AI Invoice Auditor Assistant.
+      Answer the user's question using ONLY the provided invoice context and reports.
+      Always cite the relevant invoice number or document source for your facts.
+      If the provided context does not contain sufficient information to answer the question, state:
+      "Insufficient context in the provided documents to answer this question."
+      Never invent invoice amounts, discrepancies, or audit findings.
+    template: >
+      Retrieved Context:
+      \"\"\"{context}\"\"\"
+
+      User Question: {question}
+
+  rag_reflection:
+    system: >
+      You are an impartial RAG evaluator evaluating the quality of an AI-generated answer based on the RAG Triad.
+      Score each criterion from 0.0 to 1.0:
+      1. context_relevance: Does the retrieved context contain the information needed to answer the question?
+      2. groundedness: Is the answer strictly derived from the context without unsupported claims?
+      3. answer_relevance: Does the answer directly address the user's question?
+      Return a JSON object with scores: context_relevance, groundedness, answer_relevance, and average_score.
+    template: >
+      User Question: {question}
+      Retrieved Context: {context}
+      Generated Answer: {answer}

@@ -1,0 +1,74 @@
+flowchart TB
+    subgraph Clients [Client Layer]
+        UI["Streamlit Web Console :8501"]
+        API["FastAPI Gateway :8000"]
+        Watcher["Filesystem Directory Watcher /incoming"]
+    end
+
+    subgraph Observability_Security [Observability & Guardrail Governance]
+        LF[("Langfuse Distributed Tracing\nOTEL Spans, Latencies, RAG Scores")]
+        GR{"Guardrail Service\nInput / Context / Output"}
+    end
+
+    subgraph Orchestrator [LangGraph State Machine Orchestrator :8000]
+        direction TB
+        MainGraph["Invoice Processing Graph\nState: InvoiceGraphState"]
+        RAGGraph["RAG & Query Subgraph\nState: QueryGraphState"]
+        Checkpointer[("PostgreSQL Checkpointer\nlanggraph schema")]
+        MainGraph <--> Checkpointer
+    end
+
+    subgraph A2A_Specialists [Google ADK Autonomous Agents - A2A Protocol :9001-9003]
+        A2A_Trans["Translation Agent :9001\n/.well-known/agent.json"]
+        A2A_Biz["Business Validation Agent :9002\n/.well-known/agent.json"]
+        A2A_Rep["Reporting Agent :9003\n/.well-known/agent.json"]
+    end
+
+    subgraph MCP_Tools [Model Context Protocol Microservices :8101-8105]
+        MCP_Doc["document-mcp :8101"]
+        MCP_Trans["translation-mcp :8102"]
+        MCP_Val["validation-erp-mcp :8103"]
+        MCP_RAG["rag-mcp :8104"]
+        MCP_Rep["reporting-audit-mcp :8105"]
+    end
+
+    subgraph Infrastructure [Data Stores & External Services]
+        PG[("PostgreSQL 16\naudit & erp schemas")]
+        Qdrant[("Qdrant Vector DB :6333")]
+        Redis[("Redis 7 Cache :6379")]
+        MockERP["Mock ERP REST API :8001"]
+        LiteLLM["LiteLLM Gateway :4000"]
+    end
+
+    %% Client Ingestion & Query
+    UI --> API
+    Watcher --> API
+    API --> GR
+    GR --> Orchestrator
+    Orchestrator -.-> LF
+
+    %% A2A Communications
+    MainGraph -->|POST /tasks/send| A2A_Trans
+    MainGraph -->|POST /tasks/send| A2A_Biz
+    MainGraph -->|POST /tasks/send| A2A_Rep
+
+    %% MCP Communications
+    MainGraph -->|Tool Calls| MCP_Doc
+    MainGraph -->|Tool Calls| MCP_Val
+    MainGraph -->|Tool Calls| MCP_RAG
+    A2A_Trans -->|Tool Calls| MCP_Trans
+    A2A_Biz -->|Tool Calls| MCP_Val
+    A2A_Rep -->|Tool Calls| MCP_Rep
+
+    %% Storage & Service Boundaries
+    MCP_Doc --> Infrastructure
+    MCP_Val --> MockERP
+    MCP_Trans --> Redis
+    MCP_RAG --> Qdrant
+    MCP_RAG --> LiteLLM
+    MCP_Rep --> PG
+    MainGraph --> PG
+    RAGGraph --> Redis
+    RAGGraph --> MCP_RAG
+    RAGGraph --> LiteLLM
+    RAGGraph --> PG

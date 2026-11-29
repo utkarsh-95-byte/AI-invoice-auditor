@@ -1,0 +1,59 @@
+flowchart TD
+    Start(["User Submits Query"]) --> LF_Start["Start Langfuse Trace\n(Generate 32-char Hex OTEL Trace ID)"]
+    LF_Start --> IG["Step 1: Input Guardrail Check\n(validate_input: Length <= 2000, Violence, Injection)"]
+
+    %% Condition 1: Input Guardrail
+    IG --> Dec_IG{"Condition 1:\nInput Safe?\n(No Injection / No Violence)"}
+    Dec_IG -- No: Blocked --> Blocked_Resp["Return Security Block Message\n('Harmful or Injection Pattern Detected')"]
+    Blocked_Resp --> LF_End_Block["Log Block Event in Langfuse"] --> Return_Blocked(["Deliver Blocked Response"])
+
+    %% Condition 2: Query Classifier
+    Dec_IG -- Yes: Passed --> QR{"Condition 2: Heuristic Query Router\nKeywords: 'total', 'vendor', 'po', 'status'\nAND NOT 'why', 'explain', 'compare'?"}
+
+    %% Branch A: Structured Query (Safe SQL)
+    QR -- Structured Query --> SQL_Node["Step 3A: Safe SQL Query Node\n(Query PostgreSQL audit schema)"]
+    SQL_Node --> Synth["Step 4A: LiteLLM Synthesis Node\n(Format Data into Natural Response)"]
+    Synth --> OG_SQL["Step 5A: Output Guardrail Validation\n(validate_output)"]
+    OG_SQL --> LF_SQL["Langfuse: End Span & Record Metrics"]
+    LF_SQL --> Return_SQL(["Deliver Structured Response"])
+
+    %% Branch B: Open-Ended / Semantic RAG Query
+    QR -- Open-Ended / Complex Query --> Cache_Check{"Condition 3:\nRedis Cache Hit?\n(Lookup Query Hash Key)"}
+
+    %% Condition 3: Cache Hit / Miss
+    Cache_Check -- Cache Hit --> Cached_Resp["Fetch Cached Answer &\nPrior RAG Triad Scores"]
+    Cached_Resp --> LF_Cache["Langfuse: Record Cache Hit Event"]
+    LF_Cache --> Return_Cache(["Deliver Cached Response"])
+
+    Cache_Check -- Cache Miss --> R_Agent["Step 4B: Agent 8 - Retrieval Agent\n(Invoke rag-mcp: retrieve_semantic_chunks)"]
+    R_Agent --> Qdrant_Search[("Qdrant Vector DB:\nCosine Semantic Similarity Search")]
+    Qdrant_Search --> Aug_Agent["Step 5B: Agent 9 - Augmentation Agent\n(Invoke rag-mcp: rerank_chunks)"]
+
+    %% Guardrail Context Sanitization
+    Aug_Agent --> Sanitizer["Guardrail: Sanitize Untrusted Context\n(Neutralize 'System:' / 'Assistant:' markers)"]
+    Sanitizer --> Gen_Agent["Step 6B: Agent 10 - Generation Agent\n(LiteLLM Call with Grounded Citations)"]
+
+    %% Reflection & Evaluation
+    Gen_Agent --> Ref_Agent["Step 7B: Agent 11 - Reflection Agent\n(RAG Triad Evaluation via LiteLLM)"]
+    Ref_Agent --> Score_Calc["Compute RAG Triad Scores:\n1. Answer Relevance\n2. Context Relevance\n3. Groundedness"]
+    Score_Calc --> Log_Score["Langfuse: log_score for all 3 Metrics"]
+
+    %% Condition 4: Reflection Score Threshold
+    Log_Score --> Dec_Reflect{"Condition 4:\nMean Triad Score > 0.70?"}
+
+    %% Sub-Branch: Passed Reflection
+    Dec_Reflect -- Yes: Grounded --> OG_RAG["Step 8B: Output Guardrail Check\n(validate_output: Violence & PII Check)"]
+    OG_RAG --> Dec_OG{"Condition 5:\nOutput Safe?"}
+    Dec_OG -- Yes: Safe --> Save_Cache["Save Answer & Scores in Redis Cache"]
+    Dec_OG -- No: Flagged --> Redact_Resp["Redact / Sanitize Flagged Content"]
+    Save_Cache --> Deliver_RAG(["Deliver Grounded RAG Response"])
+    Redact_Resp --> Deliver_RAG
+
+    %% Sub-Branch: Failed Reflection & Retry Logic
+    Dec_Reflect -- No: Failed Triad --> Dec_Retry{"Condition 6:\nRetry Count < 3?"}
+    Dec_Retry -- Yes: Retry Loop --> Incr_Retry["Increment Retry Counter\n(Refine Query & Expand Context)"]
+    Incr_Retry --> R_Agent
+
+    Dec_Retry -- No: Max Retries Exceeded --> Fallback_Resp["Graceful Fallback Response:\n'Unable to find sufficient grounded evidence...'"]
+    Fallback_Resp --> OG_Fallback["Output Guardrail Check"]
+    OG_Fallback --> Deliver_Fallback(["Deliver Fallback Notice"])
