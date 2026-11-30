@@ -79,6 +79,8 @@ services:
       # AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       # AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     networks:
       - invoice-network
     healthcheck:
@@ -396,6 +398,7 @@ services:
       - ./extra_folder:/app/extra_folder:ro
     environment:
       AGENT_BASE_URL: http://agent-orchestrator:8000
+      API_AUTH_KEY: ${API_AUTH_KEY:-}
     networks:
       - invoice-network
     depends_on:

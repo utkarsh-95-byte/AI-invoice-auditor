@@ -51,7 +51,9 @@ class ReflectionAgent:
         resp = self.llm.generate_completion(
             model_alias=self.settings.litellm_model_evaluation,
             messages=messages,
-            temperature=0.0
+            temperature=0.0,
+            response_format={"type": "json_object"},
+            workflow_stage="rag_evaluation",
         )
 
         try:

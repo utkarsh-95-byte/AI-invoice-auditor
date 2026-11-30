@@ -20,6 +20,7 @@ from orchestrator.api.health import router as health_router
 from orchestrator.api.invoices import router as invoices_router
 from orchestrator.api.rag import router as rag_router
 from orchestrator.api.reports import router as reports_router
+from orchestrator.persistence.checkpointer import close_checkpointer
 from orchestrator.persistence.database import get_db_manager
 from orchestrator.watcher import InvoiceWatcher
 from shared.config.settings import get_settings
@@ -76,6 +77,7 @@ async def lifespan(app: FastAPI):
 
     logger.info("Shutting down AI Invoice Auditor Orchestrator...")
     watcher.stop()
+    close_checkpointer()
     get_db_manager().close()
 
 

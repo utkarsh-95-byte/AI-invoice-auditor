@@ -178,12 +178,14 @@ services:
 
   agent-orchestrator:
     ports:
-      - "${ORCHESTRATOR_PORT:-8000}:8000"
+      - "${ORCHESTRATOR_BIND_HOST:-127.0.0.1}:${ORCHESTRATOR_PORT:-8000}:8000"
     volumes: !reset
       - app_storage:/app/storage
     environment:
       APP_ENV: production
       DEBUG: "false"
+      API_AUTH_KEY: ${API_AUTH_KEY:?API_AUTH_KEY must be set}
+      REQUIRE_DURABLE_CHECKPOINTER: "true"
       LLM_FALLBACK_ENABLED: ${LLM_FALLBACK_ENABLED:-false}
     <<: *prod-security
     deploy:
@@ -198,6 +200,7 @@ services:
     environment:
       APP_ENV: production
       DEBUG: "false"
+      API_AUTH_KEY: ${API_AUTH_KEY:-}
       STREAMLIT_SERVER_HEADLESS: "true"
       STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
     <<: *prod-security

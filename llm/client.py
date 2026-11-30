@@ -271,47 +271,288 @@ def synthesize_rag_answer(question: str, context: str) -> str:
     return "Insufficient context in the provided documents to answer this question. Please try a different query."
 
 
-class LiteLLMGatewayClient:
-    """Communicates with the dedicated LiteLLM Gateway."""
+class CooldownTracker:
+    """Thread-safe model and provider cooldown tracker for rate limits and quota exhaustion."""
 
     def __init__(self):
+        import threading
+        self._lock = threading.Lock()
+        self._cooldowns: Dict[str, float] = {}
+        self._reasons: Dict[str, str] = {}
+
+    def set_cooldown(self, key: str, seconds: float, reason: str) -> None:
+        if seconds <= 0:
+            return
+        with self._lock:
+            until = time.monotonic() + seconds
+            if until > self._cooldowns.get(key, 0.0):
+                self._cooldowns[key] = until
+                self._reasons[key] = reason
+
+    def is_in_cooldown(self, key: str) -> bool:
+        with self._lock:
+            until = self._cooldowns.get(key, 0.0)
+            if until <= time.monotonic():
+                self._cooldowns.pop(key, None)
+                self._reasons.pop(key, None)
+                return False
+            return True
+
+    def get_reason(self, key: str) -> Optional[str]:
+        if not self.is_in_cooldown(key):
+            return None
+        with self._lock:
+            return self._reasons.get(key)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._cooldowns.clear()
+            self._reasons.clear()
+
+
+class LLMBudgetTracker:
+    """Tracks logical LLM calls and upstream attempts per workflow/invoice."""
+
+    def __init__(self):
+        import threading
+        self._lock = threading.Lock()
+        self._counts: Dict[str, Dict[str, int]] = {}
+
+    def check_and_increment(self, scope_id: Optional[str], max_calls: int, attempts: int = 1) -> None:
+        if not scope_id or max_calls <= 0:
+            return
+        with self._lock:
+            entry = self._counts.setdefault(scope_id, {"logical": 0, "attempts": 0})
+            if entry["logical"] + 1 > max_calls:
+                raise LiteLLMError(
+                    f"LLM call budget exceeded for '{scope_id}' (limit={max_calls} logical calls)."
+                )
+            entry["logical"] += 1
+            entry["attempts"] += attempts
+
+    def record_attempts(self, scope_id: Optional[str], attempts: int) -> None:
+        if not scope_id:
+            return
+        with self._lock:
+            entry = self._counts.setdefault(scope_id, {"logical": 0, "attempts": 0})
+            entry["attempts"] += max(0, attempts)
+
+    def get_usage(self, scope_id: str) -> Dict[str, int]:
+        with self._lock:
+            return dict(self._counts.get(scope_id, {"logical": 0, "attempts": 0}))
+
+    def reset(self, scope_id: Optional[str] = None) -> None:
+        with self._lock:
+            if scope_id:
+                self._counts.pop(scope_id, None)
+            else:
+                self._counts.clear()
+
+
+_GLOBAL_COOLDOWNS = CooldownTracker()
+_GLOBAL_BUDGET = LLMBudgetTracker()
+
+
+def get_cooldown_tracker() -> CooldownTracker:
+    return _GLOBAL_COOLDOWNS
+
+
+def get_budget_tracker() -> LLMBudgetTracker:
+    return _GLOBAL_BUDGET
+
+
+def _infer_provider(model_name: str) -> str:
+    lower = (model_name or "").lower()
+    if lower.startswith("groq/"):
+        return "groq"
+    if lower.startswith("openrouter/"):
+        return "openrouter"
+    if lower.startswith("gemini/") or "gemini" in lower:
+        return "gemini"
+    return "litellm_gateway"
+
+
+def _detect_required_capabilities(
+    messages: List[Dict[str, Any]],
+    response_format: Optional[Dict[str, Any]] = None,
+    tools: Optional[List[Dict[str, Any]]] = None,
+) -> set:
+    caps = set()
+    if tools:
+        caps.add("tool_calling")
+    if response_format:
+        caps.add("structured_output")
+    for msg in messages:
+        content = msg.get("content")
+        if isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get("type") in ("image_url", "input_image", "image"):
+                    caps.add("vision")
+                    break
+    return caps
+
+
+def _classify_failure(status_code: int, body_text: str) -> str:
+    """Classify HTTP failure into quota_exhausted, rate_limit, auth_error, safety_refusal, invalid_request, or provider_error."""
+    lower = (body_text or "").lower()
+    if any(tok in lower for tok in ("safety", "content_policy", "content policy", "blocked by safety", "refusal")):
+        return "safety_refusal"
+    if status_code in (401, 403) or any(tok in lower for tok in ("invalid api key", "authentication", "unauthorized")):
+        return "auth_error"
+    if status_code == 429 or any(tok in lower for tok in ("rate limit", "too many requests", "quota", "resource_exhausted", "daily limit", "credits")):
+        if any(tok in lower for tok in ("daily", "quota", "billing", "credit", "exhausted", "exceeded your current quota")):
+            return "quota_exhausted"
+        return "rate_limit"
+    if status_code in (400, 404, 422):
+        return "invalid_request"
+    return "provider_error"
+
+
+class LiteLLMGatewayClient:
+    """Communicates with the dedicated LiteLLM Gateway with capability-aware routing, budgets, and observability."""
+
+    def __init__(self):
+        from llm.model_registry import ModelRegistry
+
         self.settings = get_settings()
         self.base_url = self.settings.litellm_base_url.rstrip("/")
         self.master_key = self.settings.litellm_master_key
         self.timeout = self.settings.litellm_timeout_seconds
         self.tracker = get_tracker()
+        self.registry = ModelRegistry()
+        self.cooldowns = get_cooldown_tracker()
+        self.budget = get_budget_tracker()
+
+    def _truncate_messages(self, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Bound prompt context length to avoid unnecessary token spend."""
+        max_chars = self.settings.llm_max_input_chars
+        if max_chars <= 0:
+            return messages
+        bounded: List[Dict[str, Any]] = []
+        for msg in messages:
+            content = msg.get("content")
+            if isinstance(content, str) and len(content) > max_chars and msg.get("role") != "system":
+                msg = {**msg, "content": content[:max_chars] + "\n...[truncated]"}
+            bounded.append(msg)
+        return bounded
+
+    def _record_observability(
+        self,
+        *,
+        requested_alias: str,
+        actual_model: str,
+        workflow_stage: str,
+        latency_ms: float,
+        attempt_count: int,
+        logical_request_id: str,
+        usage: Optional[Dict[str, Any]] = None,
+        fallback_reason: Optional[str] = None,
+        rate_limit_event: bool = False,
+        cache_hit: bool = False,
+    ) -> None:
+        usage = usage or {}
+        provider = _infer_provider(actual_model)
+        meta = {
+            "requested_alias": requested_alias,
+            "actual_model": actual_model,
+            "provider": provider,
+            "workflow_stage": workflow_stage,
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "completion_tokens": usage.get("completion_tokens"),
+            "total_tokens": usage.get("total_tokens"),
+            "latency_ms": latency_ms,
+            "attempt_count": attempt_count,
+            "logical_request_id": logical_request_id,
+            "fallback_reason": fallback_reason,
+            "rate_limit_event": rate_limit_event,
+            "cache_hit": cache_hit,
+            "estimated_cost_usd": 0.0 if self.registry.is_approved_alias_or_model(actual_model) else None,
+        }
+        logger.info("LiteLLM request completed", extra={"extra_data": meta})
+        self.tracker.trace_event("litellm_completion", meta)
 
     def generate_completion(
         self,
         model_alias: str,
-        messages: List[Dict[str, str]],
+        messages: List[Dict[str, Any]],
         temperature: float = 0.1,
         max_tokens: int = 2048,
-        response_format: Optional[Dict[str, Any]] = None
+        response_format: Optional[Dict[str, Any]] = None,
+        tools: Optional[List[Dict[str, Any]]] = None,
+        workflow_stage: str = "general",
+        budget_scope_id: Optional[str] = None,
     ) -> str:
-        """Call LiteLLM Gateway /chat/completions."""
+        """Call LiteLLM Gateway /chat/completions with zero-cost policy, capability checks, and bounded retries."""
+        import random
+        import uuid
+
+        logical_request_id = uuid.uuid4().hex[:12]
+
+        # 1. Enforce zero-cost free-tier allowlist
+        if self.settings.llm_free_tier_only and not self.registry.is_approved_alias_or_model(model_alias):
+            raise LiteLLMError(
+                f"Model '{model_alias}' is blocked by free-tier-only policy (not in approved free allowlist)."
+            )
+
+        # 2. Enforce capability requirements without silently dropping tools/schemas/images
+        req_caps = _detect_required_capabilities(messages, response_format=response_format, tools=tools)
+        if req_caps and not self.registry.alias_supports_capabilities(model_alias, req_caps):
+            raise LiteLLMError(
+                f"Model alias '{model_alias}' does not support required capabilities {sorted(req_caps)}."
+            )
+
+        # 3. Enforce per-workflow / per-invoice LLM call budget
+        self.budget.check_and_increment(
+            budget_scope_id,
+            max_calls=self.settings.llm_max_calls_per_workflow,
+            attempts=0,
+        )
+
+        # 4. Bound input chars and output tokens
+        bounded_messages = self._truncate_messages(messages)
+        effective_max_tokens = min(max_tokens, self.settings.llm_max_tokens_per_call)
+
         url = f"{self.base_url}/chat/completions"
         headers = {
             "Authorization": f"Bearer {self.master_key}",
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
         }
-        payload = {
+        payload: Dict[str, Any] = {
             "model": model_alias,
-            "messages": messages,
+            "messages": bounded_messages,
             "temperature": temperature,
-            "max_tokens": max_tokens
+            "max_tokens": effective_max_tokens,
         }
         if response_format:
             payload["response_format"] = response_format
+        if tools:
+            payload["tools"] = tools
 
+        max_attempts = max(1, self.settings.llm_max_upstream_attempts)
+        last_error: Optional[str] = None
+        fallback_reason: Optional[str] = None
+        rate_limit_event = False
+        attempt_count = 0
         start_time = time.monotonic()
-        try:
-            with HttpClient(timeout=self.timeout) as client:
-                resp = client.post(url, headers=headers, json=payload)
-                duration_ms = round((time.monotonic() - start_time) * 1000, 2)
+
+        if self.cooldowns.is_in_cooldown(model_alias):
+            reason = self.cooldowns.get_reason(model_alias) or "cooldown_active"
+            logger.warning(f"Model alias '{model_alias}' is in cooldown ({reason}).")
+            if not self.settings.llm_fallback_enabled:
+                raise LiteLLMError(f"Model '{model_alias}' is temporarily in cooldown ({reason}).")
+            return self._simulate_fallback_response(model_alias, bounded_messages)
+
+        for attempt in range(1, max_attempts + 1):
+            attempt_count = attempt
+            self.budget.record_attempts(budget_scope_id, 1)
+            try:
+                # max_retries=0 prevents retry amplification across HttpClient + LiteLLM
+                with HttpClient(timeout=self.timeout, max_retries=0) as client:
+                    resp = client.post(url, headers=headers, json=payload)
+
                 if resp.status_code == 200:
                     data = resp.json()
-                    content = data["choices"][0]["message"]["content"]
+                    content = data["choices"][0]["message"].get("content")
                     if not isinstance(content, str) or not content.strip():
                         raise LiteLLMError(f"Empty completion content from model '{model_alias}'.")
                     if response_format and response_format.get("type") == "json_object":
@@ -319,45 +560,100 @@ class LiteLLMGatewayClient:
                             json.loads(content)
                         except json.JSONDecodeError as je:
                             raise LiteLLMError(f"Invalid JSON completion from model '{model_alias}': {je}") from je
+
+                    duration_ms = round((time.monotonic() - start_time) * 1000, 2)
+                    actual_model = data.get("model") or model_alias
                     usage = data.get("usage", {})
-                    logger.info(
-                        "LiteLLM completion succeeded",
-                        extra={
-                            "extra_data": {
-                                "model": model_alias,
-                                "duration_ms": duration_ms,
-                                "prompt_tokens": usage.get("prompt_tokens"),
-                                "completion_tokens": usage.get("completion_tokens"),
-                                "total_tokens": usage.get("total_tokens"),
-                            }
-                        },
+                    self._record_observability(
+                        requested_alias=model_alias,
+                        actual_model=actual_model,
+                        workflow_stage=workflow_stage,
+                        latency_ms=duration_ms,
+                        attempt_count=attempt_count,
+                        logical_request_id=logical_request_id,
+                        usage=usage,
+                        fallback_reason=fallback_reason,
+                        rate_limit_event=rate_limit_event,
                     )
-                    self.tracker.trace_event("litellm_completion", {
-                        "model": model_alias,
-                        "duration_ms": duration_ms,
-                        "usage": usage,
-                    })
                     return content
-                else:
-                    logger.warning(
-                        f"LiteLLM Gateway returned {resp.status_code}",
-                        extra={"extra_data": {"model": model_alias, "status_code": resp.status_code, "duration_ms": duration_ms}},
+
+                # Non-200 HTTP response
+                body_text = getattr(resp, "text", "") or ""
+                failure_kind = _classify_failure(resp.status_code, body_text)
+                last_error = f"HTTP {resp.status_code} ({failure_kind})"
+                fallback_reason = failure_kind
+
+                if failure_kind in ("auth_error", "invalid_request", "safety_refusal"):
+                    raise LiteLLMError(
+                        f"Non-retryable LiteLLM error ({failure_kind}) for '{model_alias}': HTTP {resp.status_code}."
                     )
-                    if not self.settings.llm_fallback_enabled:
-                        raise LiteLLMError(f"LiteLLM Gateway error {resp.status_code} for model '{model_alias}'.")
-        except LiteLLMError:
-            raise
-        except Exception as e:
-            duration_ms = round((time.monotonic() - start_time) * 1000, 2)
-            logger.warning(
-                f"LiteLLM Gateway connection error ({type(e).__name__})",
-                extra={"extra_data": {"model": model_alias, "duration_ms": duration_ms}},
+
+                if failure_kind == "quota_exhausted":
+                    rate_limit_event = True
+                    self.cooldowns.set_cooldown(
+                        model_alias,
+                        self.settings.llm_cooldown_quota_exhausted_seconds,
+                        "quota_exhausted",
+                    )
+                elif failure_kind == "rate_limit":
+                    rate_limit_event = True
+                    retry_after = 0.0
+                    resp_headers = getattr(resp, "headers", None) or {}
+                    if isinstance(resp_headers, dict) and resp_headers.get("Retry-After"):
+                        try:
+                            retry_after = float(resp_headers["Retry-After"])
+                        except ValueError:
+                            retry_after = 0.0
+                    self.cooldowns.set_cooldown(
+                        model_alias,
+                        max(retry_after, float(self.settings.llm_cooldown_rate_limit_seconds)),
+                        "rate_limit",
+                    )
+                else:
+                    self.cooldowns.set_cooldown(
+                        model_alias,
+                        self.settings.llm_cooldown_provider_error_seconds,
+                        "provider_error",
+                    )
+
+                logger.warning(
+                    f"LiteLLM Gateway returned {resp.status_code} ({failure_kind}) on attempt {attempt}/{max_attempts}",
+                    extra={"extra_data": {"model": model_alias, "status_code": resp.status_code, "attempt": attempt}},
+                )
+
+            except LiteLLMError:
+                raise
+            except Exception as e:
+                last_error = f"{type(e).__name__}: {e}"
+                fallback_reason = type(e).__name__
+                logger.warning(
+                    f"LiteLLM Gateway connection error ({type(e).__name__}) on attempt {attempt}/{max_attempts}",
+                    extra={"extra_data": {"model": model_alias, "attempt": attempt}},
+                )
+
+            if attempt < max_attempts:
+                base_delay = self.settings.http_retry_backoff_base * (2 ** (attempt - 1))
+                jitter = random.uniform(0, base_delay * 0.25)
+                time.sleep(min(base_delay + jitter, 5.0))
+
+        duration_ms = round((time.monotonic() - start_time) * 1000, 2)
+        if not self.settings.llm_fallback_enabled:
+            self._record_observability(
+                requested_alias=model_alias,
+                actual_model=model_alias,
+                workflow_stage=workflow_stage,
+                latency_ms=duration_ms,
+                attempt_count=attempt_count,
+                logical_request_id=logical_request_id,
+                fallback_reason=fallback_reason,
+                rate_limit_event=rate_limit_event,
             )
-            if not self.settings.llm_fallback_enabled:
-                raise LiteLLMError(f"LiteLLM Gateway unreachable for model '{model_alias}': {e}") from e
+            raise LiteLLMError(
+                f"All eligible LLM providers unavailable for '{model_alias}' after {attempt_count} attempt(s): {last_error}"
+            )
 
         # Fallback simulator when Gateway is offline and fallback is enabled (dev/test)
-        return self._simulate_fallback_response(model_alias, messages)
+        return self._simulate_fallback_response(model_alias, bounded_messages)
 
     def generate_embedding(self, text: str, model_alias: Optional[str] = None) -> List[float]:
         """Generate embedding vector for text."""
@@ -365,16 +661,16 @@ class LiteLLMGatewayClient:
         url = f"{self.base_url}/embeddings"
         headers = {
             "Authorization": f"Bearer {self.master_key}",
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
         }
         payload = {
             "model": model,
-            "input": [text]
+            "input": [text],
         }
 
         start_time = time.monotonic()
         try:
-            with HttpClient(timeout=self.timeout) as client:
+            with HttpClient(timeout=self.timeout, max_retries=0) as client:
                 resp = client.post(url, headers=headers, json=payload)
                 duration_ms = round((time.monotonic() - start_time) * 1000, 2)
                 if resp.status_code == 200:
@@ -400,9 +696,9 @@ class LiteLLMGatewayClient:
         repeat_factor = (1536 // len(base_floats)) + 1
         return (base_floats * repeat_factor)[:1536]
 
-    def _simulate_fallback_response(self, model_alias: str, messages: List[Dict[str, str]]) -> str:
+    def _simulate_fallback_response(self, model_alias: str, messages: List[Dict[str, Any]]) -> str:
         """Intelligent semantic simulation for offline testing or mock environments."""
-        prompt = " ".join(m.get("content", "") for m in messages)
+        prompt = " ".join(str(m.get("content", "")) for m in messages)
         prompt_lower = prompt.lower()
 
         # 1. Reflection evaluation
@@ -413,13 +709,14 @@ class LiteLLMGatewayClient:
                 "answer_relevance": 0.92,
                 "average_score": 0.92,
                 "passed": True,
-                "critique": "Answer is well grounded in retrieved invoice context and real-time database state."
+                "critique": "Answer is well grounded in retrieved invoice context and real-time database state.",
             })
 
         # 2. Translation Agent
+        first_content = str(messages[0].get("content", "")).lower() if messages else ""
         is_trans = (
             model_alias == self.settings.litellm_model_translation
-            or "translation agent" in messages[0].get("content", "").lower()
+            or "translation agent" in first_content
             or ("translate the following invoice" in prompt_lower and "user question:" not in prompt_lower)
         )
         if is_trans:
@@ -427,21 +724,17 @@ class LiteLLMGatewayClient:
             return "TRANSLATED INVOICE:\n" + extracted_part
 
         # 3. RAG / Q&A Generation
-        # Extract user question and retrieved context
         user_q = ""
         context = ""
         for m in messages:
             if m.get("role") == "user":
-                u_text = m.get("content", "")
+                u_text = str(m.get("content", ""))
                 if "User Question:" in u_text:
                     parts = u_text.split("User Question:")
                     user_q = parts[-1].strip()
                     context = parts[0].replace("Retrieved Context:", "").strip()
                 else:
                     user_q = u_text
-            elif m.get("role") == "system":
-                # system message
-                pass
 
         if not user_q:
             user_q = prompt

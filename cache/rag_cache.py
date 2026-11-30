@@ -17,10 +17,16 @@ class RAGCache:
         self.settings = get_settings()
         self.guardrails = guardrails or GuardrailService()
 
-    def _build_key(self, question: str, invoice_id: Optional[str] = None, prompt_version: str = "v1") -> str:
+    def _build_key(
+        self,
+        question: str,
+        invoice_id: Optional[str] = None,
+        prompt_version: str = "v1",
+        rules_version: str = "v1",
+    ) -> str:
         norm_q = " ".join(question.strip().lower().split())
         inv = invoice_id or "all"
-        key_input = f"{norm_q}:{inv}:{self.settings.litellm_model_rag}:{prompt_version}"
+        key_input = f"{norm_q}:{inv}:{self.settings.litellm_model_rag}:{prompt_version}:{rules_version}"
         key_hash = calculate_sha256(key_input)
         return f"rag:answer:{key_hash}"
 

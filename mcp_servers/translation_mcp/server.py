@@ -92,16 +92,16 @@ def translate_to_english(text: str, source_language: str = "auto") -> Dict[str, 
         translated = llm.generate_completion(
             model_alias="invoice-translation",
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.1
+            temperature=0.1,
+            workflow_stage="translation",
         )
         confidence = 0.92
+        # Only cache verified non-error translations
+        cache.set_translation(text, translated, source_lang, confidence, target_lang="en")
     except Exception as e:
-        logger.warning(f"Translation LLM failed ({e}). Returning original text.")
+        logger.warning(f"Translation LLM failed ({e}). Returning original text without caching.")
         translated = text
         confidence = 0.5
-
-    # Save to cache
-    cache.set_translation(text, translated, source_lang, confidence, target_lang="en")
 
     return {
         "translated_text": translated,

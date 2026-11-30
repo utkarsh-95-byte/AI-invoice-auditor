@@ -111,6 +111,8 @@ services:
       DEBUG: "false"
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY must be set}
       GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY must be set}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     networks:
       - invoice-network
     healthcheck:
@@ -352,12 +354,14 @@ services:
     container_name: agent-orchestrator
     command: ["uvicorn", "orchestrator.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "15"]
     ports:
-      - "${ORCHESTRATOR_PORT:-8000}:8000"
+      - "${ORCHESTRATOR_BIND_HOST:-127.0.0.1}:${ORCHESTRATOR_PORT:-8000}:8000"
     env_file:
       - .env
     environment:
       APP_ENV: production
       DEBUG: "false"
+      API_AUTH_KEY: ${API_AUTH_KEY:?API_AUTH_KEY must be set}
+      REQUIRE_DURABLE_CHECKPOINTER: "true"
       LLM_FALLBACK_ENABLED: ${LLM_FALLBACK_ENABLED:-false}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
@@ -428,6 +432,7 @@ services:
       APP_ENV: production
       DEBUG: "false"
       AGENT_BASE_URL: http://agent-orchestrator:8000
+      API_AUTH_KEY: ${API_AUTH_KEY:?API_AUTH_KEY must be set}
       STREAMLIT_SERVER_HEADLESS: "true"
       STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
     networks:

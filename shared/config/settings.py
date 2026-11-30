@@ -91,7 +91,7 @@ class Settings(BaseSettings):
     def qdrant_url(self) -> str:
         return f"http://{self.qdrant_host}:{self.qdrant_port}"
 
-    # LiteLLM Gateway
+    # LiteLLM Gateway & Multi-Provider Resilience
     litellm_base_url: str = Field(default="http://localhost:4000", alias="LITELLM_BASE_URL")
     litellm_master_key: str = Field(default="sk-litellm-master-key", alias="LITELLM_MASTER_KEY")
     litellm_timeout_seconds: int = Field(default=30, alias="LITELLM_TIMEOUT_SECONDS")
@@ -100,14 +100,31 @@ class Settings(BaseSettings):
     litellm_model_translation: str = Field(default="invoice-translation", alias="LITELLM_MODEL_TRANSLATION")
     litellm_model_rag: str = Field(default="rag-generation", alias="LITELLM_MODEL_RAG")
     litellm_model_evaluation: str = Field(default="rag-evaluation", alias="LITELLM_MODEL_EVALUATION")
+    litellm_model_tool_calling: str = Field(default="invoice-tool-calling", alias="LITELLM_MODEL_TOOL_CALLING")
+    litellm_model_vision: str = Field(default="invoice-vision", alias="LITELLM_MODEL_VISION")
     litellm_model_embedding: str = Field(default="invoice-embedding", alias="LITELLM_MODEL_EMBEDDING")
+
+    # Zero-Cost Policy, Budgets & Cooldowns
+    llm_free_tier_only: bool = Field(default=True, alias="LLM_FREE_TIER_ONLY")
+    llm_max_upstream_attempts: int = Field(default=3, alias="LLM_MAX_UPSTREAM_ATTEMPTS")
+    llm_max_calls_per_invoice: int = Field(default=6, alias="LLM_MAX_CALLS_PER_INVOICE")
+    llm_max_calls_per_workflow: int = Field(default=8, alias="LLM_MAX_CALLS_PER_WORKFLOW")
+    llm_max_tokens_per_call: int = Field(default=2048, alias="LLM_MAX_TOKENS_PER_CALL")
+    llm_max_input_chars: int = Field(default=16000, alias="LLM_MAX_INPUT_CHARS")
+    llm_cooldown_rate_limit_seconds: int = Field(default=60, alias="LLM_COOLDOWN_RATE_LIMIT_SECONDS")
+    llm_cooldown_quota_exhausted_seconds: int = Field(default=3600, alias="LLM_COOLDOWN_QUOTA_EXHAUSTED_SECONDS")
+    llm_cooldown_provider_error_seconds: int = Field(default=120, alias="LLM_COOLDOWN_PROVIDER_ERROR_SECONDS")
+    require_durable_checkpointer: bool = Field(default=False, alias="REQUIRE_DURABLE_CHECKPOINTER")
+    models_config_path: str = Field(default="configs/models.yaml", alias="MODELS_CONFIG_PATH")
 
     # HTTP Client Resilience
     http_max_retries: int = Field(default=3, alias="HTTP_MAX_RETRIES")
     http_retry_backoff_base: float = Field(default=0.5, alias="HTTP_RETRY_BACKOFF_BASE")
 
-    # Gemini API
+    # Provider API Keys (Gemini primary; Groq & OpenRouter optional)
     gemini_api_key: Optional[str] = Field(default=None, alias="GEMINI_API_KEY")
+    groq_api_key: Optional[str] = Field(default=None, alias="GROQ_API_KEY")
+    openrouter_api_key: Optional[str] = Field(default=None, alias="OPENROUTER_API_KEY")
 
     # LangFuse Observability
     langfuse_enabled: bool = Field(default=False, alias="LANGFUSE_ENABLED")
@@ -172,6 +189,8 @@ class Settings(BaseSettings):
             "redis_password": "REDIS_PASSWORD",
             "litellm_master_key": "LITELLM_MASTER_KEY",
             "gemini_api_key": "GEMINI_API_KEY",
+            "groq_api_key": "GROQ_API_KEY",
+            "openrouter_api_key": "OPENROUTER_API_KEY",
             "api_auth_key": "API_AUTH_KEY",
             "langfuse_secret_key": "LANGFUSE_SECRET_KEY",
         }

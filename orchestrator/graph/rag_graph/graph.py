@@ -54,11 +54,17 @@ def classify_and_guard_node(state: QueryGraphState) -> Dict[str, Any]:
 
 
 def sql_query_node(state: QueryGraphState) -> Dict[str, Any]:
-    """Execute safe parameterized SQL/repository query with AI synthesis for structured requests."""
+    """Execute safe parameterized SQL/repository query with deterministic synthesis before LLM fallback."""
+    from llm.client import synthesize_rag_answer
+
     question = state["question"]
 
     # Augment real-time PostgreSQL context
     context = augmentation_agent.augment_context(question, [])
+    deterministic_ans = synthesize_rag_answer(question, context)
+    if deterministic_ans and not deterministic_ans.startswith("Insufficient context") and "Please refine your query" not in deterministic_ans:
+        return {"final_response": deterministic_ans, "generated_answer": deterministic_ans}
+
     ans = generation_agent.generate_answer(question, context)
     return {"final_response": ans, "generated_answer": ans}
 

@@ -1,40 +1,134 @@
-# Model Aliases and Configuration
+# Model Aliases, Capabilities, and Free-Tier Policy Configuration
+policy:
+  free_tier_only: true
+  allow_paid_fallback: false
+  max_upstream_attempts: 3
+  cooldown_rate_limit_seconds: 60
+  cooldown_quota_exhausted_seconds: 3600
+  cooldown_provider_error_seconds: 120
+
+approved_free_models:
+  gemini:
+    - id: "gemini/gemini-3.6-flash"
+      free_tier: true
+      capabilities: ["text", "reasoning", "structured_output", "tool_calling", "translation", "vision"]
+    - id: "gemini/gemini-flash-latest"
+      free_tier: true
+      capabilities: ["text", "reasoning", "structured_output", "tool_calling", "translation", "vision"]
+    - id: "gemini/gemini-flash-lite-latest"
+      free_tier: true
+      capabilities: ["text", "structured_output", "tool_calling", "translation"]
+    - id: "gemini/gemini-embedding-001"
+      free_tier: true
+      capabilities: ["embedding"]
+      dimensions: 1536
+  groq:
+    - id: "groq/openai/gpt-oss-120b"
+      free_tier: true
+      capabilities: ["text", "reasoning", "structured_output", "tool_calling", "translation"]
+    - id: "groq/openai/gpt-oss-20b"
+      free_tier: true
+      capabilities: ["text", "structured_output", "tool_calling", "translation"]
+    - id: "groq/qwen/qwen3.8-27b"
+      free_tier: true
+      capabilities: ["text", "reasoning", "structured_output", "tool_calling", "translation", "vision"]
+  openrouter:
+    - id: "openrouter/openrouter/free"
+      free_tier: true
+      capabilities: ["text", "reasoning", "structured_output", "tool_calling", "translation", "vision"]
+    - id: "openrouter/nvidia/nemotron-3.5-super-vl:free"
+      free_tier: true
+      capabilities: ["text", "reasoning", "structured_output", "tool_calling", "vision"]
+    - id: "openrouter/google/gemma-4-31b-it:free"
+      free_tier: true
+      capabilities: ["text", "reasoning", "structured_output", "tool_calling", "translation", "vision"]
+
 aliases:
   invoice-reasoning:
-    # provider: bedrock
-    # model_id: "amazon.nova-lite-v1:0"
     provider: gemini
-    model_id: "gemini-3.5-flash"
+    model_id: "gemini-3.6-flash"
     temperature: 0.0
     max_tokens: 2048
+    required_capabilities: ["reasoning", "structured_output"]
+    fallback_chain:
+      - "gemini/gemini-3.6-flash"
+      - "gemini/gemini-flash-latest"
+      - "groq/openai/gpt-oss-120b"
+      - "groq/qwen/qwen3.8-27b"
+      - "openrouter/openrouter/free"
+      - "openrouter/nvidia/nemotron-3.5-super-vl:free"
 
   invoice-translation:
-    # provider: bedrock
-    # model_id: "cohere.command-r-plus-v1:0"
     provider: gemini
     model_id: "gemini-flash-lite-latest"
     temperature: 0.1
     max_tokens: 4096
+    required_capabilities: ["translation"]
+    fallback_chain:
+      - "gemini/gemini-flash-lite-latest"
+      - "gemini/gemini-3.6-flash"
+      - "groq/qwen/qwen3.8-27b"
+      - "groq/openai/gpt-oss-20b"
+      - "openrouter/google/gemma-4-31b-it:free"
+      - "openrouter/openrouter/free"
 
   rag-generation:
-    # provider: bedrock
-    # model_id: "cohere.command-r-plus-v1:0"
     provider: gemini
-    model_id: "gemini-3.5-flash"
+    model_id: "gemini-3.6-flash"
     temperature: 0.2
     max_tokens: 2048
+    required_capabilities: ["text"]
+    fallback_chain:
+      - "gemini/gemini-3.6-flash"
+      - "gemini/gemini-flash-latest"
+      - "groq/openai/gpt-oss-120b"
+      - "groq/openai/gpt-oss-20b"
+      - "openrouter/openrouter/free"
+      - "openrouter/google/gemma-4-31b-it:free"
 
   rag-evaluation:
-    # provider: bedrock
-    # model_id: "amazon.nova-lite-v1:0"
     provider: gemini
     model_id: "gemini-flash-lite-latest"
     temperature: 0.0
     max_tokens: 1024
+    required_capabilities: ["structured_output"]
+    fallback_chain:
+      - "gemini/gemini-flash-lite-latest"
+      - "gemini/gemini-3.6-flash"
+      - "groq/openai/gpt-oss-20b"
+      - "groq/openai/gpt-oss-120b"
+      - "openrouter/nvidia/nemotron-3.5-super-vl:free"
+      - "openrouter/openrouter/free"
+
+  invoice-tool-calling:
+    provider: gemini
+    model_id: "gemini-3.6-flash"
+    temperature: 0.0
+    max_tokens: 2048
+    required_capabilities: ["tool_calling"]
+    fallback_chain:
+      - "gemini/gemini-3.6-flash"
+      - "gemini/gemini-flash-latest"
+      - "groq/openai/gpt-oss-120b"
+      - "groq/qwen/qwen3.8-27b"
+      - "openrouter/openrouter/free"
+      - "openrouter/nvidia/nemotron-3.5-super-vl:free"
+
+  invoice-vision:
+    provider: gemini
+    model_id: "gemini-3.6-flash"
+    temperature: 0.0
+    max_tokens: 2048
+    required_capabilities: ["vision", "structured_output"]
+    fallback_chain:
+      - "gemini/gemini-3.6-flash"
+      - "gemini/gemini-flash-latest"
+      - "groq/qwen/qwen3.8-27b"
+      - "openrouter/nvidia/nemotron-3.5-super-vl:free"
+      - "openrouter/google/gemma-4-31b-it:free"
 
   invoice-embedding:
-    # provider: bedrock
-    # model_id: "amazon.titan-embed-text-v2:0"
     provider: gemini
     model_id: "gemini-embedding-001"
     dimensions: 1536
+    required_capabilities: ["embedding"]

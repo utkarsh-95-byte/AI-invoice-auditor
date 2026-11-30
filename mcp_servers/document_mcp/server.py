@@ -271,7 +271,9 @@ Output ONLY valid raw JSON."""
         resp = llm.generate_completion(
             model_alias="invoice-reasoning",
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.0
+            temperature=0.0,
+            response_format={"type": "json_object"},
+            workflow_stage="document_parsing",
         )
         clean = resp.strip()
         if clean.startswith("```"):

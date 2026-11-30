@@ -1,36 +1,185 @@
 model_list:
+  # ============================================================================
+  # 1. REASONING (Primary: Gemini -> Secondary: Groq -> Tertiary: OpenRouter)
+  # ============================================================================
   - model_name: invoice-reasoning
     litellm_params:
-      # model: bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0
-      # aws_region_name: os.environ/AWS_REGION
-      model: gemini/gemini-3.5-flash
+      model: gemini/gemini-3.6-flash
+      api_key: os.environ/GEMINI_API_KEY
+  - model_name: invoice-reasoning
+    litellm_params:
+      model: gemini/gemini-flash-latest
       api_key: os.environ/GEMINI_API_KEY
 
+  - model_name: invoice-reasoning-groq
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+  - model_name: invoice-reasoning-groq
+    litellm_params:
+      model: groq/qwen/qwen3.8-27b
+      api_key: os.environ/GROQ_API_KEY
+
+  - model_name: invoice-reasoning-openrouter
+    litellm_params:
+      model: openrouter/openrouter/free
+      api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: invoice-reasoning-openrouter
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3.5-super-vl:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # ============================================================================
+  # 2. TRANSLATION (Multilingual)
+  # ============================================================================
   - model_name: invoice-translation
     litellm_params:
-      # model: bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0
-      # aws_region_name: os.environ/AWS_REGION
       model: gemini/gemini-flash-lite-latest
       api_key: os.environ/GEMINI_API_KEY
+  - model_name: invoice-translation
+    litellm_params:
+      model: gemini/gemini-3.6-flash
+      api_key: os.environ/GEMINI_API_KEY
 
+  - model_name: invoice-translation-groq
+    litellm_params:
+      model: groq/qwen/qwen3.8-27b
+      api_key: os.environ/GROQ_API_KEY
+  - model_name: invoice-translation-groq
+    litellm_params:
+      model: groq/openai/gpt-oss-20b
+      api_key: os.environ/GROQ_API_KEY
+
+  - model_name: invoice-translation-openrouter
+    litellm_params:
+      model: openrouter/google/gemma-4-31b-it:free
+      api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: invoice-translation-openrouter
+    litellm_params:
+      model: openrouter/openrouter/free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # ============================================================================
+  # 3. RAG GENERATION & GENERAL TEXT
+  # ============================================================================
   - model_name: rag-generation
     litellm_params:
-      # model: bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0
-      # aws_region_name: os.environ/AWS_REGION
-      model: gemini/gemini-3.5-flash
+      model: gemini/gemini-3.6-flash
+      api_key: os.environ/GEMINI_API_KEY
+  - model_name: rag-generation
+    litellm_params:
+      model: gemini/gemini-flash-latest
       api_key: os.environ/GEMINI_API_KEY
 
+  - model_name: rag-generation-groq
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+  - model_name: rag-generation-groq
+    litellm_params:
+      model: groq/openai/gpt-oss-20b
+      api_key: os.environ/GROQ_API_KEY
+
+  - model_name: rag-generation-openrouter
+    litellm_params:
+      model: openrouter/openrouter/free
+      api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: rag-generation-openrouter
+    litellm_params:
+      model: openrouter/google/gemma-4-31b-it:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # ============================================================================
+  # 4. RAG EVALUATION / STRUCTURED OUTPUT
+  # ============================================================================
   - model_name: rag-evaluation
     litellm_params:
-      # model: bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0
-      # aws_region_name: os.environ/AWS_REGION
       model: gemini/gemini-flash-lite-latest
       api_key: os.environ/GEMINI_API_KEY
+  - model_name: rag-evaluation
+    litellm_params:
+      model: gemini/gemini-3.6-flash
+      api_key: os.environ/GEMINI_API_KEY
 
+  - model_name: rag-evaluation-groq
+    litellm_params:
+      model: groq/openai/gpt-oss-20b
+      api_key: os.environ/GROQ_API_KEY
+  - model_name: rag-evaluation-groq
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+
+  - model_name: rag-evaluation-openrouter
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3.5-super-vl:free
+      api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: rag-evaluation-openrouter
+    litellm_params:
+      model: openrouter/openrouter/free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # ============================================================================
+  # 5. TOOL CALLING (Only tool-capable models)
+  # ============================================================================
+  - model_name: invoice-tool-calling
+    litellm_params:
+      model: gemini/gemini-3.6-flash
+      api_key: os.environ/GEMINI_API_KEY
+  - model_name: invoice-tool-calling
+    litellm_params:
+      model: gemini/gemini-flash-latest
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: invoice-tool-calling-groq
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+  - model_name: invoice-tool-calling-groq
+    litellm_params:
+      model: groq/qwen/qwen3.8-27b
+      api_key: os.environ/GROQ_API_KEY
+
+  - model_name: invoice-tool-calling-openrouter
+    litellm_params:
+      model: openrouter/openrouter/free
+      api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: invoice-tool-calling-openrouter
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3.5-super-vl:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # ============================================================================
+  # 6. VISION & DOCUMENT EXTRACTION (Only multimodal vision-capable models)
+  # ============================================================================
+  - model_name: invoice-vision
+    litellm_params:
+      model: gemini/gemini-3.6-flash
+      api_key: os.environ/GEMINI_API_KEY
+  - model_name: invoice-vision
+    litellm_params:
+      model: gemini/gemini-flash-latest
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: invoice-vision-groq
+    litellm_params:
+      model: groq/qwen/qwen3.8-27b
+      api_key: os.environ/GROQ_API_KEY
+
+  - model_name: invoice-vision-openrouter
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3.5-super-vl:free
+      api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: invoice-vision-openrouter
+    litellm_params:
+      model: openrouter/google/gemma-4-31b-it:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # ============================================================================
+  # 7. EMBEDDING (Unchanged for Qdrant 1536-dim vector compatibility)
+  # ============================================================================
   - model_name: invoice-embedding
     litellm_params:
-      # model: bedrock/amazon.titan-embed-text-v1
-      # aws_region_name: os.environ/AWS_REGION
       model: gemini/gemini-embedding-001
       api_key: os.environ/GEMINI_API_KEY
       dimensions: 1536
@@ -39,8 +188,23 @@ litellm_settings:
   drop_params: true
   set_verbose: false
   telemetry: false
+  request_timeout: 30
 
 router_settings:
   routing_strategy: simple-shuffle
-  timeout: 60
+  timeout: 30
   num_retries: 1
+  max_fallbacks: 2
+  retry_after: 5
+  allowed_fails: 2
+  cooldown_time: 60
+  enable_pre_call_checks: true
+  ignore_invalid_deployments: true
+  fallback_on_unsupported_params: false
+  fallbacks:
+    - invoice-reasoning: ["invoice-reasoning-groq", "invoice-reasoning-openrouter"]
+    - invoice-translation: ["invoice-translation-groq", "invoice-translation-openrouter"]
+    - rag-generation: ["rag-generation-groq", "rag-generation-openrouter"]
+    - rag-evaluation: ["rag-evaluation-groq", "rag-evaluation-openrouter"]
+    - invoice-tool-calling: ["invoice-tool-calling-groq", "invoice-tool-calling-openrouter"]
+    - invoice-vision: ["invoice-vision-groq", "invoice-vision-openrouter"]

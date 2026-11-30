@@ -39,7 +39,8 @@ class GenerationAgent:
         answer = self.llm.generate_completion(
             model_alias=self.settings.litellm_model_rag,
             messages=messages,
-            temperature=0.1
+            temperature=0.1,
+            workflow_stage="rag_generation",
         )
         self.tracker.trace_event("generation_done", {"answer_length": len(answer)})
         return answer
