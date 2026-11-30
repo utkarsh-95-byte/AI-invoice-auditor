@@ -318,9 +318,13 @@ jobs:
       - name: Validate Docker Compose configurations
         if: matrix.image == 'app'
         run: |
+          CI_API_AUTH_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$CI_API_AUTH_KEY"
+          export API_AUTH_KEY="$CI_API_AUTH_KEY"
           cp .env.example .env
           docker compose -f docker-compose.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+          IMAGE_TAG=ci-validate GEMINI_API_KEY=ci-mock-only docker compose -f docker-compose.deploy.yml config -q
           rm -f .env
 
       - name: Set up Docker Buildx

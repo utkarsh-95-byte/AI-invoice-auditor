@@ -17,6 +17,7 @@ _UNIT_TEST_ENV_DEFAULTS = {
     "APP_ENV": "development",
     "DEBUG": "false",
     "LLM_FALLBACK_ENABLED": "true",
+    "REQUIRE_DURABLE_CHECKPOINTER": "false",
     "LANGFUSE_ENABLED": "false",
     "HTTP_MAX_RETRIES": "0",
     "HTTP_RETRY_BACKOFF_BASE": "0.01",
