@@ -52,16 +52,19 @@ def monitor_node(state: InvoiceGraphState) -> Dict[str, Any]:
     if checksum:
         existing = repo.get_by_checksum(checksum)
         if existing:
-            full_existing = repo.get_invoice(existing.get("invoice_id")) or existing
-            logger.info(f"Duplicate invoice detected for checksum {checksum}: {full_existing.get('invoice_number')}")
-            return {
-                "invoice_id": invoice_id,
-                "file_checksum": checksum,
-                "is_duplicate": True,
-                "existing_invoice": full_existing,
-                "processing_status": "SKIPPED_DUPLICATE",
-                "error_message": f"Invoice already audited (ID: {full_existing.get('invoice_id')})"
-            }
+            existing_norm = InvoiceRepository._normalize_uuid(str(existing.get("invoice_id", "")))
+            current_norm = InvoiceRepository._normalize_uuid(str(invoice_id))
+            if existing_norm != current_norm:
+                full_existing = repo.get_invoice(existing.get("invoice_id")) or existing
+                logger.info(f"Duplicate invoice detected for checksum {checksum}: {full_existing.get('invoice_number')}")
+                return {
+                    "invoice_id": invoice_id,
+                    "file_checksum": checksum,
+                    "is_duplicate": True,
+                    "existing_invoice": full_existing,
+                    "processing_status": "SKIPPED_DUPLICATE",
+                    "error_message": f"Invoice already audited (ID: {full_existing.get('invoice_id')})"
+                }
 
     # Detect document type
     doc_res = mcp_client.call_tool(
@@ -69,6 +72,8 @@ def monitor_node(state: InvoiceGraphState) -> Dict[str, Any]:
         tool_name="detect_document_type",
         arguments={"file_path": file_path}
     )
+
+    repo.update_processing_status(invoice_id, "MONITORED")
 
     return {
         "invoice_id": invoice_id,
@@ -100,6 +105,8 @@ def extractor_node(state: InvoiceGraphState) -> Dict[str, Any]:
     raw_text = res.get("extracted_text", "")
     method = res.get("method", "pdfplumber")
 
+    repo.update_processing_status(state["invoice_id"], "EXTRACTED")
+
     return {
         "raw_extracted_text": raw_text,
         "extraction_method": method,
@@ -127,6 +134,8 @@ def translation_node(state: InvoiceGraphState) -> Dict[str, Any]:
     src_lang = res.get("source_language", "en")
     confidence = float(res.get("confidence", 1.0))
 
+    repo.update_processing_status(state["invoice_id"], "TRANSLATED")
+
     return {
         "source_language": src_lang,
         "translated_text": translated_text,
@@ -147,15 +156,16 @@ def parsing_node(state: InvoiceGraphState) -> Dict[str, Any]:
     # Parse structured fields from the English/translated text using Document MCP hybrid parser
     parsed = mcp_client.call_tool("document", "parse_invoice_fields", {"raw_text": text_to_parse})
 
-    # Ensure every line item description is translated to English
+    # Translate line item descriptions only if still non-ASCII or source text was not already translated
     line_items = parsed.get("line_items", [])
     src_lang = state.get("source_language", "en")
+    already_translated = bool(state.get("translated_text")) and float(state.get("translation_confidence", 1.0)) > 0.5
     for item in line_items:
         desc = item.get("description", "").strip()
         if not desc:
             continue
         has_non_ascii = any(ord(c) > 127 for c in desc)
-        if has_non_ascii or (src_lang != "en" and state.get("translated_text")):
+        if has_non_ascii or (src_lang != "en" and not already_translated):
             try:
                 trans_res = mcp_client.call_tool(
                     "translation",
@@ -166,6 +176,8 @@ def parsing_node(state: InvoiceGraphState) -> Dict[str, Any]:
                     item["description"] = trans_res["translated_text"].strip()
             except Exception as e:
                 logger.debug(f"Failed to translate line item description '{desc}': {e}")
+
+    repo.update_processing_status(state["invoice_id"], "PARSED")
 
     return {
         "extracted_data": parsed,
@@ -202,6 +214,8 @@ def data_validation_node(state: InvoiceGraphState) -> Dict[str, Any]:
         "tax_valid": tax_res.get("tax_valid", True)
     }
 
+    repo.update_processing_status(state["invoice_id"], "DATA_VALIDATED")
+
     return {
         "data_validation": validation_result,
         "processing_status": "DATA_VALIDATED"
@@ -225,6 +239,8 @@ def business_validation_node(state: InvoiceGraphState) -> Dict[str, Any]:
     )
 
     discrepancies = res.get("discrepancies", [])
+
+    repo.update_processing_status(state["invoice_id"], "BUSINESS_VALIDATED")
 
     return {
         "business_validation": res,
@@ -308,6 +324,7 @@ def recommendation_node(state: InvoiceGraphState) -> Dict[str, Any]:
             "recommendation": "MANUAL_REVIEW",
             "thread_id": state.get("thread_id"),
             "processing_status": "AWAITING_REVIEW",
+            "error_message": None,
             "review_count": 1
         })
         repo.save_discrepancies(state["invoice_id"], discrepancies)
@@ -495,6 +512,7 @@ def report_node(state: InvoiceGraphState) -> Dict[str, Any]:
         "recommendation": rec,
         "thread_id": state.get("thread_id"),
         "processing_status": state.get("processing_status", "COMPLETED"),
+        "error_message": None,
         "review_count": state.get("review_count", 1)
     })
 

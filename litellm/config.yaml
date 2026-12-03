@@ -189,6 +189,13 @@ litellm_settings:
   set_verbose: false
   telemetry: false
   request_timeout: 30
+  turn_off_message_logging: true
+  disable_end_user_cost_tracking: true
+
+general_settings:
+  disable_spend_logs: true
+  store_prompts_in_spend_logs: false
+  disable_model_info_refresh: true
 
 router_settings:
   routing_strategy: simple-shuffle
@@ -199,7 +206,6 @@ router_settings:
   allowed_fails: 2
   cooldown_time: 60
   enable_pre_call_checks: true
-  ignore_invalid_deployments: true
   fallback_on_unsupported_params: false
   fallbacks:
     - invoice-reasoning: ["invoice-reasoning-groq", "invoice-reasoning-openrouter"]

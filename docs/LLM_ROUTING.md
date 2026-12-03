@@ -14,7 +14,7 @@ All LLM calls from the orchestrator, LangGraph subgraphs, MCP servers, and A2A a
 | **Secondary** | GroqCloud | `GROQ_API_KEY` | Optional | Groq Free Plan (~30 RPM / 1,000 RPD) |
 | **Tertiary** | OpenRouter | `OPENROUTER_API_KEY` | Optional | Free `:free` and `openrouter/free` models only (`$0/token`, no paid fallback) |
 
-If `GROQ_API_KEY` or `OPENROUTER_API_KEY` is omitted, `ignore_invalid_deployments: true` in `litellm/config.yaml` ensures LiteLLM starts cleanly and skips unconfigured deployments without repeated authentication errors.
+If `GROQ_API_KEY` or `OPENROUTER_API_KEY` is omitted, LiteLLM Proxy automatically sets `ignore_invalid_deployments=True` internally when initializing the Router so it starts cleanly and skips unconfigured deployments without repeated authentication errors (do not set `ignore_invalid_deployments` under `router_settings` in `litellm/config.yaml`, as LiteLLM Proxy manages it outside config and logs a warning if duplicated).
 
 ## 2. Selected Models & Capability Matrix
 

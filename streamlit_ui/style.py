@@ -363,8 +363,15 @@ def get_status_badge(status: str) -> str:
         return '<span class="badge badge-approved">✓ Completed</span>'
     elif st_val in ["AWAITING_REVIEW", "FEEDBACK_RECEIVED"]:
         return '<span class="badge badge-review">⏳ Awaiting Review</span>'
-    elif st_val in ["REJECTED", "FAILED"]:
+    elif st_val == "FAILED":
+        return '<span class="badge badge-rejected">✕ Failed</span>'
+    elif st_val == "REJECTED":
         return '<span class="badge badge-rejected">✕ Rejected</span>'
+    elif st_val in [
+        "QUEUED", "RECEIVED", "PROCESSING", "MONITORED", "EXTRACTED",
+        "TRANSLATED", "PARSED", "DATA_VALIDATED", "BUSINESS_VALIDATED", "RECOMMENDED",
+    ]:
+        return f'<span class="badge badge-info">⏳ {st_val}</span>'
     else:
         return f'<span class="badge badge-info">{st_val}</span>'
 

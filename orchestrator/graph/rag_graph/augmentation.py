@@ -27,10 +27,10 @@ class AugmentationAgent:
             disc_list = self.repo.get_discrepancies(inv_id) if hasattr(self.repo, "get_discrepancies") else []
             disc_desc = "; ".join([f"{d.get('field_name')} ({d.get('severity')}: {d.get('description')})" for d in disc_list]) if disc_list else "None (Matches ERP)"
             line = (
-                f"• Invoice {inv.get('invoice_number', 'N/A')} | Vendor: {inv.get('vendor_name', 'N/A')} | "
-                f"PO: {inv.get('po_number', 'N/A')} | Total: {inv.get('currency', 'USD')} {inv.get('total_amount', 0.0)} | "
-                f"Status: {inv.get('processing_status', 'N/A')} | Recommendation: {inv.get('recommendation', 'N/A')} "
-                f"(Round #{inv.get('review_count', 1)}) | Discrepancies: {disc_desc}"
+                f"• Invoice {inv.get('invoice_number') or 'PENDING'} | Vendor: {inv.get('vendor_name') or 'N/A'} | "
+                f"PO: {inv.get('po_number') or 'N/A'} | Total: {inv.get('currency') or 'USD'} {inv.get('total_amount') or 0.0} | "
+                f"Status: {inv.get('processing_status') or 'N/A'} | Recommendation: {inv.get('recommendation') or 'N/A'} "
+                f"(Round #{inv.get('review_count') or 1}) | Discrepancies: {disc_desc}"
             )
             db_summary_lines.append(line)
 

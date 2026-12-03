@@ -44,7 +44,7 @@ col_f1, col_f2 = st.columns([3, 1])
 with col_f1:
     filter_choice = st.radio(
         "Filter Invoices by Status:",
-        ["All Invoices", "Awaiting Review", "Approved", "Rejected"],
+        ["All Invoices", "In Progress", "Awaiting Review", "Approved", "Rejected", "Failed"],
         horizontal=True
     )
 with col_f2:
@@ -53,12 +53,22 @@ with col_f2:
             st.switch_page("pages/3_Invoice_Review.py")
 
 # Apply filter
-if filter_choice == "Awaiting Review":
+if filter_choice == "In Progress":
+    filtered = [
+        i for i in invoices
+        if i.get("processing_status") in {
+            "QUEUED", "RECEIVED", "PROCESSING", "MONITORED", "EXTRACTED",
+            "TRANSLATED", "PARSED", "DATA_VALIDATED", "BUSINESS_VALIDATED", "RECOMMENDED"
+        }
+    ]
+elif filter_choice == "Awaiting Review":
     filtered = [i for i in invoices if i.get("recommendation") == "MANUAL_REVIEW" or i.get("processing_status") == "AWAITING_REVIEW"]
 elif filter_choice == "Approved":
     filtered = [i for i in invoices if i.get("recommendation") == "APPROVE"]
 elif filter_choice == "Rejected":
     filtered = [i for i in invoices if i.get("recommendation") == "REJECT" or i.get("processing_status") == "REJECTED"]
+elif filter_choice == "Failed":
+    filtered = [i for i in invoices if i.get("processing_status") == "FAILED"]
 else:
     filtered = invoices
 

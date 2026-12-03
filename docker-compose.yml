@@ -75,6 +75,11 @@ services:
       - .env
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-litellm-master-key}
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      LITELLM_TELEMETRY_DISABLED: "true"
+      LITELLM_MODE: "PRODUCTION"
+      NO_DOCS: "True"
+      MALLOC_ARENA_MAX: "2"
       # AWS_REGION: ${AWS_REGION:-us-east-1}
       # AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       # AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}

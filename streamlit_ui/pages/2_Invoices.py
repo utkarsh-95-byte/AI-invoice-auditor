@@ -39,32 +39,65 @@ with st.expander("📤 Ingest New Invoice Document", expanded=True):
 
     if uploaded_file is not None:
         if st.button("🚀 Ingest & Audit Invoice", type="primary", use_container_width=True):
-            with st.spinner("Executing agent audit workflow..."):
-                bytes_data = uploaded_file.getvalue()
+            bytes_data = uploaded_file.getvalue()
+            with st.spinner("Submitting invoice for audit..."):
                 res = api.upload_invoice(bytes_data, uploaded_file.name)
 
-                if "error" in res:
-                    st.error(f"Upload failed: {res['error']}")
-                elif res.get("is_duplicate") or res.get("status") == "SKIPPED_DUPLICATE":
-                    exist = res.get("existing_invoice") or {}
-                    st.warning("⚠️ **Duplicate Invoice Detected — Ingestion Skipped**")
-                    st.markdown(f"""
-                    This file has an identical SHA-256 checksum to an invoice already processed:
-                    - **Original Invoice ID:** `{exist.get('invoice_id', res.get('invoice_id'))}`
-                    - **Invoice Number:** `{exist.get('invoice_number', 'N/A')}`
-                    - **Vendor Name:** **{exist.get('vendor_name', 'N/A')}**
-                    - **PO Number:** `{exist.get('po_number', 'N/A')}`
-                    - **Billed Total:** {exist.get('currency', 'USD')} {float(exist.get('total_amount') or 0.0):,.2f}
-                    - **Current Status:** `{exist.get('validation_status', 'N/A')}` | **Recommendation:** `{exist.get('recommendation', 'N/A')}`
-                    - **Initial Ingestion Date:** {str(exist.get('processed_at', ''))[:19]}
+            if "error" in res:
+                st.error(f"Upload failed: {res['error']}")
+            elif res.get("is_duplicate") and res.get("status") == "SKIPPED_DUPLICATE":
+                exist = res.get("existing_invoice") or {}
+                st.warning("⚠️ **Duplicate Invoice Detected — Ingestion Skipped**")
+                st.markdown(f"""
+                This file has an identical SHA-256 checksum to an invoice already processed:
+                - **Original Invoice ID:** `{exist.get('invoice_id', res.get('invoice_id'))}`
+                - **Invoice Number:** `{exist.get('invoice_number', 'N/A')}`
+                - **Vendor Name:** **{exist.get('vendor_name', 'N/A')}**
+                - **PO Number:** `{exist.get('po_number', 'N/A')}`
+                - **Billed Total:** {exist.get('currency', 'USD')} {float(exist.get('total_amount') or 0.0):,.2f}
+                - **Current Status:** `{exist.get('validation_status', 'N/A')}` | **Recommendation:** `{exist.get('recommendation', 'N/A')}`
+                - **Initial Ingestion Date:** {str(exist.get('processed_at', ''))[:19]}
 
-                    *Zero duplicate records were created. To re-audit or view reports, select this invoice below.*
-                    """)
+                *Zero duplicate records were created. To re-audit or view reports, select this invoice below.*
+                """)
+            else:
+                inv_id = res.get("invoice_id")
+                status_box = st.empty()
+                if res.get("is_duplicate"):
+                    status_box.info(
+                        f"ℹ️ Invoice `{inv_id}` is already queued/processing "
+                        f"(`{res.get('processing_status', res.get('status'))}`). Tracking live progress..."
+                    )
                 else:
-                    inv_id = res.get("invoice_id")
-                    rec = res.get("recommendation")
-                    discrepancies = res.get("discrepancies", [])
-                    requires_review = res.get("requires_human_review", False)
+                    status_box.info(f"⏳ Invoice `{inv_id}` queued for background processing...")
+
+                def _on_poll_status(st_payload: dict) -> None:
+                    stage = st_payload.get("processing_status") or st_payload.get("status") or "PROCESSING"
+                    status_box.info(f"⏳ Processing Invoice `{inv_id}` — Current stage: `{stage}`")
+
+                final_res = api.poll_invoice_until_complete(
+                    inv_id,
+                    timeout_seconds=180.0,
+                    poll_interval=2.0,
+                    on_status=_on_poll_status,
+                )
+                status_box.empty()
+
+                final_status = final_res.get("processing_status")
+                if final_res.get("timed_out") or final_status == "TIMEOUT":
+                    st.warning(
+                        f"⏳ **Background Processing Continuing** — Invoice `{inv_id}` is still running "
+                        "(e.g., slow translation or validation). Refresh or select it in the Invoice Master Inspector below."
+                    )
+                elif final_status == "FAILED":
+                    st.error(
+                        f"❌ **Invoice Processing Failed** (ID: `{inv_id}`): "
+                        f"{final_res.get('error_message') or 'Unknown background processing error.'}"
+                    )
+                else:
+                    rec = final_res.get("recommendation")
+                    discrepancies = final_res.get("discrepancies", [])
+                    requires_review = final_res.get("requires_human_review", False) or final_status == "AWAITING_REVIEW"
 
                     if requires_review or rec == "MANUAL_REVIEW":
                         st.warning("⚠️ **Invoice Ingested — Forwarded to Human Review (Review Round #1)**")
@@ -115,6 +148,14 @@ else:
                 </div>
             </div>
             """, unsafe_allow_html=True)
+
+            if details.get("processing_status") == "FAILED" and details.get("error_message"):
+                st.error(f"Processing Failed: {details.get('error_message')}")
+            elif details.get("processing_status") in {
+                "QUEUED", "RECEIVED", "PROCESSING", "MONITORED", "EXTRACTED",
+                "TRANSLATED", "PARSED", "DATA_VALIDATED", "BUSINESS_VALIDATED", "RECOMMENDED"
+            }:
+                st.info(f"⏳ Background workflow is currently in stage `{details.get('processing_status')}`. Click Refresh in the sidebar to update.")
 
             # Metadata grid
             col_m1, col_m2, col_m3, col_m4 = st.columns(4)

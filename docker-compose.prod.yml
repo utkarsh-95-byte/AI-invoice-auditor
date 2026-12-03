@@ -58,11 +58,16 @@ services:
     environment:
       APP_ENV: production
       DEBUG: "false"
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      LITELLM_TELEMETRY_DISABLED: "true"
+      LITELLM_MODE: "PRODUCTION"
+      NO_DOCS: "True"
+      MALLOC_ARENA_MAX: "2"
     <<: *prod-security
     deploy:
       resources:
         limits:
-          memory: 640M
+          memory: 768M
 
   mock-erp:
     ports: !reset []

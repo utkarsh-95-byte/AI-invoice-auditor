@@ -67,7 +67,8 @@ def synthesize_rag_answer(question: str, context: str) -> str:
     # Match a specific invoice explicitly mentioned in the query
     matched_inv = None
     for inv in invoices:
-        if inv["invoice_number"].lower() in q_lower:
+        inv_num = inv["invoice_number"].lower()
+        if len(inv_num) >= 3 and inv_num not in {"none", "pending", "unknown"} and inv_num in q_lower:
             matched_inv = inv
             break
 

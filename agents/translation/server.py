@@ -23,8 +23,9 @@ server = BaseA2AServer(
 def handle_translation_task(text: str, source_language: str = "auto", **kwargs) -> Dict[str, Any]:
     """Execute translation task by discovering and invoking Translation MCP tool."""
     mcp_url = f"{settings.translation_mcp_url}/tools/call"
+    timeout = max(60, settings.litellm_timeout_seconds + 15)
     try:
-        with HttpClient(timeout=15) as client:
+        with HttpClient(timeout=timeout, retry_on_timeout=False) as client:
             resp = client.post(
                 mcp_url,
                 json={"name": "translate_to_english", "arguments": {"text": text, "source_language": source_language}}

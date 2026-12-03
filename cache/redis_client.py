@@ -1,11 +1,21 @@
 """Redis client and ephemeral cache connection management."""
 
-from typing import Optional
+import threading
+import time
+from typing import Dict, Optional, Tuple
 
 from shared.config.settings import get_settings
 from shared.utils.logger import get_logger
 
 logger = get_logger("redis_client")
+
+_RELEASE_LOCK_LUA = """
+if redis.call("get", KEYS[1]) == ARGV[1] then
+    return redis.call("del", KEYS[1])
+else
+    return 0
+end
+"""
 
 
 class RedisManager:
@@ -15,6 +25,8 @@ class RedisManager:
         self.settings = get_settings()
         self._client = None
         self._in_memory_store = {}
+        self._in_memory_locks: Dict[str, Tuple[str, float]] = {}
+        self._lock = threading.Lock()
         self._is_connected = False
         self._init_connection()
 
@@ -69,6 +81,58 @@ class RedisManager:
             except Exception as e:
                 logger.warning(f"Redis exists failed: {e}")
         return key in self._in_memory_store
+
+    def acquire_lock(self, key: str, token: str, ttl_seconds: int = 300) -> bool:
+        """Atomically acquire a distributed lock using Redis SET NX EX with in-memory fallback."""
+        ttl = max(1, int(ttl_seconds))
+        if self._is_connected and self._client:
+            try:
+                return bool(self._client.set(key, token, nx=True, ex=ttl))
+            except Exception as e:
+                logger.warning(f"Redis acquire_lock failed ({e}); falling back to local lock.")
+
+        now = time.monotonic()
+        with self._lock:
+            existing = self._in_memory_locks.get(key)
+            if existing is not None:
+                _, expires_at = existing
+                if expires_at > now:
+                    return False
+            self._in_memory_locks[key] = (token, now + ttl)
+            return True
+
+    def release_lock(self, key: str, token: str) -> bool:
+        """Release a distributed lock only if held by the matching token."""
+        if self._is_connected and self._client:
+            try:
+                return bool(self._client.eval(_RELEASE_LOCK_LUA, 1, key, token))
+            except Exception as e:
+                logger.warning(f"Redis release_lock failed ({e}); clearing local lock.")
+
+        with self._lock:
+            existing = self._in_memory_locks.get(key)
+            if existing is not None and existing[0] == token:
+                self._in_memory_locks.pop(key, None)
+                return True
+            return False
+
+    def is_locked(self, key: str) -> bool:
+        """Check whether a distributed lock is currently active."""
+        if self._is_connected and self._client:
+            try:
+                return bool(self._client.exists(key))
+            except Exception as e:
+                logger.warning(f"Redis is_locked failed: {e}")
+
+        now = time.monotonic()
+        with self._lock:
+            existing = self._in_memory_locks.get(key)
+            if existing is None:
+                return False
+            if existing[1] <= now:
+                self._in_memory_locks.pop(key, None)
+                return False
+            return True
 
 
 _redis_manager: Optional[RedisManager] = None

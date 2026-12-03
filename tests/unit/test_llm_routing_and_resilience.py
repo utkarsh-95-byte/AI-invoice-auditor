@@ -64,8 +64,12 @@ def test_litellm_config_routing_groups_and_fallback_order():
         fallbacks.update(fb)
     assert fallbacks["invoice-reasoning"] == ["invoice-reasoning-groq", "invoice-reasoning-openrouter"]
     assert fallbacks["invoice-vision"] == ["invoice-vision-groq", "invoice-vision-openrouter"]
-    assert cfg["router_settings"]["ignore_invalid_deployments"] is True
+    assert "ignore_invalid_deployments" not in cfg["router_settings"]
     assert cfg["router_settings"]["fallback_on_unsupported_params"] is False
+    assert cfg["litellm_settings"]["turn_off_message_logging"] is True
+    assert cfg["general_settings"]["disable_spend_logs"] is True
+    assert cfg["general_settings"]["store_prompts_in_spend_logs"] is False
+    assert cfg["general_settings"]["disable_model_info_refresh"] is True
 
 
 def test_capability_aware_fallback_chains():

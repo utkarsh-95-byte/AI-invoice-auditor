@@ -119,11 +119,12 @@ wsl -d Debian -- docker exec agent-orchestrator pytest -v tests/unit/test_produc
 ## 9. Troubleshooting & Known Limitations
 
 - **Startup fails with `ValueError` in production**: Ensure `POSTGRES_PASSWORD` and `LITELLM_MASTER_KEY` are changed from defaults and `DEBUG=false`.
-- **WSL2 RAM constraint (3 GB)**: Avoid parallel `docker compose build` across unrelated services; use `docker-compose.prod.yml` memory limits.
+- **PostgreSQL `database/init/*.sql` skipped or permission denied on first boot**: Ensure `database/init` has mode `755` (`rwxr-xr-x`) and `database/init/*.sql` files have mode `644` (`rw-r--r--`) so the `postgres` user in `postgres:16-alpine` can traverse and read `/docker-entrypoint-initdb.d/*.sql`.
+- **WSL2 RAM constraint (3 GB)**: Avoid parallel `docker compose build` across unrelated services; use `docker-compose.prod.yml` memory limits (`litellm` set to `768M`).
 - **Known Limitations**:
   - Rate limiting is in-memory per orchestrator instance (sufficient for single-replica deployment; use Redis-backed rate limiting for multi-replica horizontal scaling).
   - Inter-service MCP/A2A HTTP calls on the private Docker network are unauthenticated (rely on Docker network isolation in single-host Compose).
-  - `InvoiceWatcher` polls local/volume filesystem every 5s; in multi-replica cloud deployments, replace with an object-storage event queue or run watcher as a single worker.
+  - `InvoiceWatcher` polls local/volume filesystem every 5s and delegates through the same atomic `InvoiceProcessor` (`claim_invoice_for_processing` + Redis distributed locks) as `POST /invoices/upload`; in multi-replica cloud deployments, replace local polling with an object-storage event queue or run watcher as a single worker.
 
 ---
 

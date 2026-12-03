@@ -8,7 +8,10 @@ from pydantic import BaseModel, Field
 
 from orchestrator.graph.main_graph import invoice_graph
 from orchestrator.graph.rag_graph.indexing import IndexingAgent
-from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
+from orchestrator.persistence.repositories.invoice_repository import (
+    IN_FLIGHT_STATUSES,
+    InvoiceRepository,
+)
 from shared.utils.logger import get_logger
 
 router = APIRouter(prefix="/feedback", tags=["Human Review"])
@@ -43,6 +46,12 @@ def submit_human_feedback(submission: FeedbackSubmission):
     inv = repo.get_invoice(invoice_id)
     if not inv:
         raise HTTPException(status_code=404, detail=f"Invoice '{invoice_id}' not found.")
+
+    if inv.get("processing_status") in IN_FLIGHT_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Invoice '{invoice_id}' is currently {inv.get('processing_status')}. Wait until processing finishes.",
+        )
 
     action = submission.action.upper()
     if action == "CORRECT":

@@ -50,9 +50,10 @@ class A2AClient:
 
         self.tracker.trace_event("a2a_task_send", {"agent": agent_name, "task_id": task_id})
 
+        timeout = max(self.settings.a2a_timeout_seconds, self.settings.litellm_timeout_seconds + 30)
         start_time = time.monotonic()
         try:
-            with HttpClient(timeout=25) as client:
+            with HttpClient(timeout=timeout, retry_on_timeout=False) as client:
                 resp = client.post(url, json=payload)
                 duration_ms = round((time.monotonic() - start_time) * 1000, 2)
                 if resp.status_code == 200:

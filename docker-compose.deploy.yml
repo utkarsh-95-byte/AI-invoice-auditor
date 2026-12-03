@@ -110,6 +110,11 @@ services:
       APP_ENV: production
       DEBUG: "false"
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY must be set}
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      LITELLM_TELEMETRY_DISABLED: "true"
+      LITELLM_MODE: "PRODUCTION"
+      NO_DOCS: "True"
+      MALLOC_ARENA_MAX: "2"
       GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY must be set}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
@@ -124,7 +129,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 640M
+          memory: 768M
 
   mock-erp:
     image: ${APP_IMAGE_REF:-${APP_IMAGE:-ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app}:${IMAGE_TAG:?IMAGE_TAG must be set to a commit SHA or release tag}}

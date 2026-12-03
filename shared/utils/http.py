@@ -58,11 +58,23 @@ class HttpClient:
         timeout: float = 10.0,
         max_retries: Optional[int] = None,
         backoff_base: Optional[float] = None,
+        retry_on_timeout: bool = True,
     ):
         settings = get_settings()
         self.timeout = timeout
         self.max_retries = settings.http_max_retries if max_retries is None else max(0, max_retries)
         self.backoff_base = settings.http_retry_backoff_base if backoff_base is None else backoff_base
+        self.retry_on_timeout = retry_on_timeout
+
+    @staticmethod
+    def _is_timeout_exception(exc: Exception) -> bool:
+        if isinstance(exc, TimeoutError):
+            return True
+        if HAS_HTTPX and isinstance(exc, httpx.TimeoutException):
+            return True
+        if HAS_REQUESTS and isinstance(exc, requests.Timeout):
+            return True
+        return "timeout" in type(exc).__name__.lower()
 
     def __enter__(self):
         return self
@@ -99,7 +111,7 @@ class HttpClient:
                     return resp
             except Exception as exc:
                 last_exc = exc
-                if attempt == self.max_retries:
+                if (not self.retry_on_timeout and self._is_timeout_exception(exc)) or attempt == self.max_retries:
                     raise
 
             self._sleep_with_jitter(attempt)

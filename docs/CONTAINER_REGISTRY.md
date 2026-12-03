@@ -86,6 +86,17 @@ Copy only these items to the destination server:
 
 All application code, `configs/*.yaml`, `ERP_mockdata/`, and `litellm/config.yaml` are already packaged inside the GHCR images.
 
+### Required Filesystem Permissions (PostgreSQL Init & Storage)
+The upstream `postgres:16-alpine` entrypoint executes `/docker-entrypoint-initdb.d/*.sql` as the non-root `postgres` user (`UID 70` in Alpine), and the application containers run as `appuser` (`UID 1000`). On Linux / AWS EC2 hosts, restrictive `umask` or `scp`/`rsync` permissions can prevent `postgres` from reading the mounted init scripts on first boot (leaving `erp`, `audit`, and `langgraph` schemas uncreated). Before starting the stack for the first time, enforce:
+```bash
+chmod 755 database database/init
+chmod 644 database/init/*.sql
+```
+If you bind-mount a host directory for `/app/storage` instead of the default `app_storage` Docker named volume, ensure `UID 1000` (`appuser`) owns or can write to `incoming/`, `processed/`, and `reports/`:
+```bash
+sudo chown -R 1000:1000 /path/to/storage
+```
+
 ### Pull & Start Commands (WSL2 Debian / Linux)
 ```powershell
 wsl -d Debian -- bash -lc 'cd /mnt/c/Users/hp/Desktop/capstone-2-invoice_auditor-2-main && docker compose --env-file .env.deploy.example -f docker-compose.deploy.yml pull'
@@ -145,12 +156,22 @@ Always roll back **both** `ai-invoice-auditor-app` and `ai-invoice-auditor-litel
 
 ---
 
-## 9. Future AWS EC2 Deployment Prerequisites (Phase 4+)
+## 9. AWS EC2 Deployment Prerequisites & Checklist
 
-1. Provision an EC2 instance (`t3.medium` / `t3.large` or `m6i` with `>=4 GB` RAM recommended for all 15 containers) with Docker Engine + Compose v2.
+1. Provision an EC2 instance (`t3.medium` / `t3.large` or `m6i` with `>=4 GB` RAM recommended for all 15 containers; `litellm` has a `768M` memory limit) with Docker Engine + Compose v2.
 2. Copy the minimal deployment bundle (`docker-compose.deploy.yml`, `.env`, `database/init/`).
-3. Authenticate Docker to GHCR (`read:packages` PAT) or migrate images to AWS ECR.
-4. Place a reverse proxy (Nginx/ALB) with TLS termination in front of `agent-orchestrator` (`8000`) and `streamlit-ui` (`8501`).
+3. Set PostgreSQL initialization directory and file permissions on the host before first boot:
+   ```bash
+   chmod 755 database database/init
+   chmod 644 database/init/*.sql
+   ```
+4. Authenticate Docker to GHCR (`read:packages` PAT) or migrate images to AWS ECR.
+5. Pull and start with the updated `IMAGE_TAG` (or immutable `@sha256:` digests in `APP_IMAGE_REF` / `LITELLM_IMAGE_REF`):
+   ```bash
+   docker compose -f docker-compose.deploy.yml pull
+   docker compose -f docker-compose.deploy.yml up -d
+   ```
+6. Place a reverse proxy (Nginx/ALB) with TLS termination in front of `agent-orchestrator` (`8000`) and `streamlit-ui` (`8501`). Note: `POST /invoices/upload` returns `202 Accepted` immediately while the workflow runs asynchronously; clients poll `GET /invoices/{invoice_id}/status`.
 
 ---
 

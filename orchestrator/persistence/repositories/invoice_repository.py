@@ -1,9 +1,10 @@
 """Invoice audit repository for durable PostgreSQL persistence."""
 
 import json
+import threading
 import uuid
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
 
 from orchestrator.persistence.database import get_db_manager
 from shared.utils.logger import get_logger
@@ -11,11 +12,25 @@ from shared.utils.logger import get_logger
 logger = get_logger("invoice_repository")
 
 # In-memory storage fallback for unit testing without live PostgreSQL
+_IN_MEMORY_LOCK = threading.Lock()
 IN_MEMORY_INVOICES: Dict[str, Dict[str, Any]] = {}
 IN_MEMORY_CHECKSUMS: Dict[str, str] = {}
 IN_MEMORY_FEEDBACK: List[Dict[str, Any]] = []
 IN_MEMORY_DISCREPANCIES: List[Dict[str, Any]] = []
 IN_MEMORY_REPORTS: List[Dict[str, Any]] = []
+
+IN_FLIGHT_STATUSES = (
+    "QUEUED",
+    "RECEIVED",
+    "PROCESSING",
+    "MONITORED",
+    "EXTRACTED",
+    "TRANSLATED",
+    "PARSED",
+    "DATA_VALIDATED",
+    "BUSINESS_VALIDATED",
+    "RECOMMENDED",
+)
 
 
 class InvoiceRepository:
@@ -44,7 +59,8 @@ class InvoiceRepository:
                 with self.db.get_connection() as conn:
                     with conn.cursor() as cur:
                         cur.execute(
-                            "SELECT invoice_id, file_path, invoice_number, validation_status, recommendation, processing_status "
+                            "SELECT invoice_id, file_path, invoice_number, validation_status, "
+                            "recommendation, processing_status, thread_id, error_message, processed_at, updated_at "
                             "FROM audit.invoice_audit WHERE file_checksum = %s",
                             (checksum,)
                         )
@@ -56,16 +72,318 @@ class InvoiceRepository:
                                 "invoice_number": row[2],
                                 "validation_status": row[3],
                                 "recommendation": row[4],
-                                "processing_status": row[5]
+                                "processing_status": row[5],
+                                "thread_id": row[6],
+                                "error_message": row[7],
+                                "processed_at": str(row[8]) if row[8] else None,
+                                "updated_at": str(row[9]) if row[9] else None,
                             }
             except Exception as e:
                 logger.debug(f"DB query failed: {e}")
 
         # In-memory fallback
-        inv_id = IN_MEMORY_CHECKSUMS.get(checksum)
-        if inv_id and inv_id in IN_MEMORY_INVOICES:
-            return IN_MEMORY_INVOICES[inv_id]
+        with _IN_MEMORY_LOCK:
+            inv_id = IN_MEMORY_CHECKSUMS.get(checksum)
+            if inv_id and inv_id in IN_MEMORY_INVOICES:
+                return dict(IN_MEMORY_INVOICES[inv_id])
         return None
+
+    def get_by_file_path(self, file_path: str) -> Optional[Dict[str, Any]]:
+        """Find existing invoice record by source file path."""
+        if not file_path:
+            return None
+
+        if self.db.check_connection():
+            try:
+                with self.db.get_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT invoice_id, file_path, file_checksum, processing_status, thread_id "
+                            "FROM audit.invoice_audit WHERE file_path = %s ORDER BY processed_at DESC LIMIT 1",
+                            (file_path,)
+                        )
+                        row = cur.fetchone()
+                        if row:
+                            return {
+                                "invoice_id": str(row[0]),
+                                "file_path": row[1],
+                                "file_checksum": row[2],
+                                "processing_status": row[3],
+                                "thread_id": row[4],
+                            }
+            except Exception as e:
+                logger.debug(f"DB get_by_file_path failed: {e}")
+
+        with _IN_MEMORY_LOCK:
+            for rec in IN_MEMORY_INVOICES.values():
+                if rec.get("file_path") == file_path:
+                    return dict(rec)
+        return None
+
+    def claim_invoice_for_processing(
+        self,
+        *,
+        invoice_id: str,
+        file_path: str,
+        file_checksum: str,
+        thread_id: str,
+        allow_retry_failed: bool = True,
+    ) -> Tuple[bool, Dict[str, Any]]:
+        """
+        Atomically claim a file_checksum for processing in PostgreSQL (or in-memory lock).
+        Returns (claimed, record):
+          - claimed=True: Caller owns processing for record["invoice_id"].
+          - claimed=False: Another run already owns or completed this checksum; record is the existing invoice.
+        """
+        norm_id = self._normalize_uuid(str(invoice_id))
+        now_iso = datetime.now(timezone.utc).isoformat()
+
+        if self.db.check_connection():
+            try:
+                with self.db.get_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            INSERT INTO audit.invoice_audit (
+                                invoice_id, file_path, file_checksum, thread_id,
+                                validation_status, processing_status, review_count,
+                                processed_at, updated_at
+                            ) VALUES (%s, %s, %s, %s, 'PENDING', 'QUEUED', 1, NOW(), NOW())
+                            ON CONFLICT (file_checksum) DO NOTHING
+                            RETURNING invoice_id;
+                            """,
+                            (norm_id, file_path, file_checksum, thread_id),
+                        )
+                        inserted = cur.fetchone()
+                        if inserted:
+                            record = {
+                                "invoice_id": str(inserted[0]),
+                                "file_path": file_path,
+                                "file_checksum": file_checksum,
+                                "thread_id": thread_id,
+                                "validation_status": "PENDING",
+                                "processing_status": "QUEUED",
+                                "review_count": 1,
+                                "error_message": None,
+                                "processed_at": now_iso,
+                                "updated_at": now_iso,
+                            }
+                            with _IN_MEMORY_LOCK:
+                                IN_MEMORY_INVOICES[norm_id] = record
+                                IN_MEMORY_CHECKSUMS[file_checksum] = norm_id
+                            return True, record
+
+                        cur.execute(
+                            "SELECT invoice_id, processing_status, thread_id "
+                            "FROM audit.invoice_audit WHERE file_checksum = %s",
+                            (file_checksum,),
+                        )
+                        existing_row = cur.fetchone()
+                        if existing_row:
+                            existing_id = str(existing_row[0])
+                            existing_status = existing_row[1]
+                            if allow_retry_failed and existing_status == "FAILED":
+                                cur.execute(
+                                    """
+                                    UPDATE audit.invoice_audit
+                                    SET processing_status = 'QUEUED',
+                                        validation_status = 'PENDING',
+                                        error_message = NULL,
+                                        file_path = %s,
+                                        thread_id = %s,
+                                        updated_at = NOW()
+                                    WHERE invoice_id = %s AND processing_status = 'FAILED'
+                                    RETURNING invoice_id;
+                                    """,
+                                    (file_path, thread_id, existing_id),
+                                )
+                                retried = cur.fetchone()
+                                if retried:
+                                    record = {
+                                        "invoice_id": existing_id,
+                                        "file_path": file_path,
+                                        "file_checksum": file_checksum,
+                                        "thread_id": thread_id,
+                                        "validation_status": "PENDING",
+                                        "processing_status": "QUEUED",
+                                        "error_message": None,
+                                        "updated_at": now_iso,
+                                    }
+                                    with _IN_MEMORY_LOCK:
+                                        IN_MEMORY_INVOICES[existing_id] = {
+                                            **IN_MEMORY_INVOICES.get(existing_id, {}),
+                                            **record,
+                                        }
+                                        IN_MEMORY_CHECKSUMS[file_checksum] = existing_id
+                                    return True, record
+
+                            existing_full = self.get_invoice(existing_id) or {
+                                "invoice_id": existing_id,
+                                "processing_status": existing_status,
+                                "thread_id": existing_row[2],
+                                "file_checksum": file_checksum,
+                            }
+                            return False, existing_full
+            except Exception as e:
+                logger.warning(f"Atomic DB claim failed, falling back to in-memory lock: {e}")
+
+        # Atomic in-memory fallback
+        with _IN_MEMORY_LOCK:
+            existing_id = IN_MEMORY_CHECKSUMS.get(file_checksum)
+            if existing_id and existing_id in IN_MEMORY_INVOICES:
+                existing = IN_MEMORY_INVOICES[existing_id]
+                if allow_retry_failed and existing.get("processing_status") == "FAILED":
+                    existing.update({
+                        "file_path": file_path,
+                        "thread_id": thread_id,
+                        "validation_status": "PENDING",
+                        "processing_status": "QUEUED",
+                        "error_message": None,
+                        "updated_at": now_iso,
+                    })
+                    return True, dict(existing)
+                return False, {
+                    **existing,
+                    "discrepancies": self.get_discrepancies(existing_id),
+                    "line_items": self.get_line_items(existing_id),
+                    "human_feedback_history": self.get_human_feedback(existing_id),
+                }
+
+            record = {
+                "invoice_id": norm_id,
+                "file_path": file_path,
+                "file_checksum": file_checksum,
+                "thread_id": thread_id,
+                "validation_status": "PENDING",
+                "processing_status": "QUEUED",
+                "review_count": 1,
+                "error_message": None,
+                "processed_at": now_iso,
+                "updated_at": now_iso,
+            }
+            IN_MEMORY_INVOICES[norm_id] = record
+            if str(invoice_id) != norm_id:
+                IN_MEMORY_INVOICES[str(invoice_id)] = record
+            if file_checksum:
+                IN_MEMORY_CHECKSUMS[file_checksum] = norm_id
+            return True, dict(record)
+
+    def update_processing_status(
+        self,
+        invoice_id: str,
+        processing_status: str,
+        *,
+        error_message: Optional[str] = None,
+        validation_status: Optional[str] = None,
+        clear_error: bool = False,
+    ) -> bool:
+        """Update processing_status and timestamp on an already-claimed invoice record."""
+        norm_id = self._normalize_uuid(str(invoice_id))
+        now_iso = datetime.now(timezone.utc).isoformat()
+        updated = False
+
+        with _IN_MEMORY_LOCK:
+            mem = IN_MEMORY_INVOICES.get(str(invoice_id)) or IN_MEMORY_INVOICES.get(norm_id)
+            if mem is not None:
+                mem["processing_status"] = processing_status
+                mem["updated_at"] = now_iso
+                if validation_status is not None:
+                    mem["validation_status"] = validation_status
+                if clear_error:
+                    mem["error_message"] = None
+                elif error_message is not None:
+                    mem["error_message"] = error_message
+                updated = True
+
+        if self.db.check_connection():
+            try:
+                with self.db.get_connection() as conn:
+                    with conn.cursor() as cur:
+                        if clear_error:
+                            cur.execute(
+                                """
+                                UPDATE audit.invoice_audit
+                                SET processing_status = %s,
+                                    validation_status = COALESCE(%s, validation_status),
+                                    error_message = NULL,
+                                    updated_at = NOW()
+                                WHERE invoice_id = %s
+                                RETURNING invoice_id;
+                                """,
+                                (processing_status, validation_status, norm_id),
+                            )
+                        else:
+                            cur.execute(
+                                """
+                                UPDATE audit.invoice_audit
+                                SET processing_status = %s,
+                                    validation_status = COALESCE(%s, validation_status),
+                                    error_message = COALESCE(%s, error_message),
+                                    updated_at = NOW()
+                                WHERE invoice_id = %s
+                                RETURNING invoice_id;
+                                """,
+                                (processing_status, validation_status, error_message, norm_id),
+                            )
+                        if cur.fetchone():
+                            updated = True
+            except Exception as e:
+                logger.warning(f"Failed to update processing_status for {invoice_id}: {e}")
+
+        return updated
+
+    def mark_failed(self, invoice_id: str, error_message: str) -> bool:
+        """Mark an invoice as FAILED with a bounded error message so it never remains stuck."""
+        truncated = (error_message or "Invoice processing failed.")[:1000]
+        return self.update_processing_status(
+            invoice_id,
+            "FAILED",
+            error_message=truncated,
+            validation_status="FAILED",
+        )
+
+    def list_interrupted_invoices(self) -> List[Dict[str, Any]]:
+        """Return invoices left in non-terminal in-flight processing statuses."""
+        if self.db.check_connection():
+            try:
+                with self.db.get_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            SELECT invoice_id, file_path, file_checksum, thread_id,
+                                   processing_status, processed_at, updated_at
+                            FROM audit.invoice_audit
+                            WHERE processing_status = ANY(%s)
+                            ORDER BY updated_at ASC
+                            """,
+                            (list(IN_FLIGHT_STATUSES),),
+                        )
+                        return [
+                            {
+                                "invoice_id": str(r[0]),
+                                "file_path": r[1],
+                                "file_checksum": r[2],
+                                "thread_id": r[3],
+                                "processing_status": r[4],
+                                "processed_at": str(r[5]) if r[5] else None,
+                                "updated_at": str(r[6]) if r[6] else None,
+                            }
+                            for r in cur.fetchall()
+                        ]
+            except Exception as e:
+                logger.warning(f"Failed to list interrupted invoices: {e}")
+
+        with _IN_MEMORY_LOCK:
+            seen = set()
+            results = []
+            for rec in IN_MEMORY_INVOICES.values():
+                inv_id = rec.get("invoice_id")
+                if inv_id in seen:
+                    continue
+                seen.add(inv_id)
+                if rec.get("processing_status") in IN_FLIGHT_STATUSES:
+                    results.append(dict(rec))
+            return results
 
     def save_invoice(self, data: Dict[str, Any]) -> str:
         """Insert or update invoice audit master record."""
@@ -73,14 +391,17 @@ class InvoiceRepository:
         invoice_id = self._normalize_uuid(raw_id)
         checksum = data["file_checksum"]
 
+        now_iso = datetime.now(timezone.utc).isoformat()
         # Cache in memory (merge with existing record)
-        existing_mem = IN_MEMORY_INVOICES.get(raw_id, IN_MEMORY_INVOICES.get(invoice_id, {}))
-        record = {**existing_mem, **data, "invoice_id": invoice_id}
-        IN_MEMORY_INVOICES[invoice_id] = record
-        if raw_id != invoice_id:
-            IN_MEMORY_INVOICES[raw_id] = record
-        if checksum:
-            IN_MEMORY_CHECKSUMS[checksum] = invoice_id
+        with _IN_MEMORY_LOCK:
+            existing_mem = IN_MEMORY_INVOICES.get(raw_id, IN_MEMORY_INVOICES.get(invoice_id, {}))
+            record = {**existing_mem, **data, "invoice_id": invoice_id, "updated_at": now_iso}
+            record.setdefault("processed_at", now_iso)
+            IN_MEMORY_INVOICES[invoice_id] = record
+            if raw_id != invoice_id:
+                IN_MEMORY_INVOICES[raw_id] = record
+            if checksum:
+                IN_MEMORY_CHECKSUMS[checksum] = invoice_id
 
         if self.db.check_connection():
             try:
@@ -98,6 +419,7 @@ class InvoiceRepository:
                                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                             )
                             ON CONFLICT (invoice_id) DO UPDATE SET
+                                extraction_method = COALESCE(NULLIF(EXCLUDED.extraction_method, ''), audit.invoice_audit.extraction_method),
                                 invoice_number = COALESCE(EXCLUDED.invoice_number, audit.invoice_audit.invoice_number),
                                 vendor_name = COALESCE(EXCLUDED.vendor_name, audit.invoice_audit.vendor_name),
                                 po_number = COALESCE(EXCLUDED.po_number, audit.invoice_audit.po_number),
@@ -111,7 +433,9 @@ class InvoiceRepository:
                                 translation_confidence = COALESCE(EXCLUDED.translation_confidence, audit.invoice_audit.translation_confidence),
                                 validation_status = EXCLUDED.validation_status,
                                 recommendation = EXCLUDED.recommendation,
+                                thread_id = COALESCE(EXCLUDED.thread_id, audit.invoice_audit.thread_id),
                                 processing_status = EXCLUDED.processing_status,
+                                error_message = EXCLUDED.error_message,
                                 review_count = GREATEST(COALESCE(EXCLUDED.review_count, 1), audit.invoice_audit.review_count),
                                 updated_at = NOW();
                         """, (
@@ -413,7 +737,9 @@ class InvoiceRepository:
                                    po_number, invoice_date, currency, total_amount, tax_amount,
                                    validation_status, recommendation, processing_status,
                                    raw_extracted_text, translated_text, translation_confidence,
-                                   thread_id, processed_at, COALESCE(review_count, 1)
+                                   thread_id, processed_at, COALESCE(review_count, 1),
+                                   file_checksum, extraction_method, source_language,
+                                   error_message, updated_at
                             FROM audit.invoice_audit
                             WHERE invoice_id = %s
                         """, (norm_id,))
@@ -438,6 +764,11 @@ class InvoiceRepository:
                                 "thread_id": row[15],
                                 "processed_at": str(row[16]) if row[16] else None,
                                 "review_count": int(row[17]) if len(row) > 17 and row[17] is not None else 1,
+                                "file_checksum": row[18],
+                                "extraction_method": row[19],
+                                "source_language": row[20] or "en",
+                                "error_message": row[21],
+                                "updated_at": str(row[22]) if row[22] else None,
                                 "discrepancies": self.get_discrepancies(norm_id),
                                 "line_items": self.get_line_items(norm_id),
                                 "human_feedback_history": self.get_human_feedback(norm_id)
@@ -445,11 +776,13 @@ class InvoiceRepository:
             except Exception as e:
                 logger.debug(f"DB get_invoice error: {e}")
 
-        inv = IN_MEMORY_INVOICES.get(invoice_id) or IN_MEMORY_INVOICES.get(norm_id)
-        if inv:
+        with _IN_MEMORY_LOCK:
+            inv = IN_MEMORY_INVOICES.get(invoice_id) or IN_MEMORY_INVOICES.get(norm_id)
+            inv_copy = dict(inv) if inv else None
+        if inv_copy:
             return {
-                **inv,
-                "review_count": inv.get("review_count", 1),
+                **inv_copy,
+                "review_count": inv_copy.get("review_count", 1),
                 "discrepancies": self.get_discrepancies(invoice_id),
                 "line_items": self.get_line_items(invoice_id),
                 "human_feedback_history": self.get_human_feedback(invoice_id)
@@ -465,7 +798,8 @@ class InvoiceRepository:
                         cur.execute("""
                             SELECT invoice_id, invoice_number, vendor_name, po_number,
                                    total_amount, currency, validation_status, recommendation,
-                                   processing_status, processed_at, COALESCE(review_count, 1)
+                                   processing_status, processed_at, COALESCE(review_count, 1),
+                                   error_message, thread_id, updated_at
                             FROM audit.invoice_audit
                             ORDER BY processed_at DESC
                         """)
@@ -481,14 +815,26 @@ class InvoiceRepository:
                                 "recommendation": r[7],
                                 "processing_status": r[8],
                                 "processed_at": str(r[9]) if r[9] else None,
-                                "review_count": int(r[10]) if len(r) > 10 and r[10] is not None else 1
+                                "review_count": int(r[10]) if len(r) > 10 and r[10] is not None else 1,
+                                "error_message": r[11],
+                                "thread_id": r[12],
+                                "updated_at": str(r[13]) if r[13] else None,
                             }
                             for r in cur.fetchall()
                         ]
             except Exception as e:
                 logger.debug(f"DB list_invoices error: {e}")
 
-        return list(IN_MEMORY_INVOICES.values())
+        with _IN_MEMORY_LOCK:
+            seen = set()
+            unique_records = []
+            for rec in IN_MEMORY_INVOICES.values():
+                inv_id = rec.get("invoice_id")
+                if inv_id in seen:
+                    continue
+                seen.add(inv_id)
+                unique_records.append(dict(rec))
+            return unique_records
 
     def list_pending_reviews(self) -> List[Dict[str, Any]]:
         """List invoices awaiting human review."""

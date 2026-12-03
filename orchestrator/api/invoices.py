@@ -6,10 +6,11 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi.responses import JSONResponse
 
-from orchestrator.graph.main_graph import invoice_graph
 from orchestrator.persistence.repositories.invoice_repository import InvoiceRepository
+from orchestrator.services.invoice_processor import get_invoice_processor
 from shared.config.settings import get_settings
 from shared.utils.logger import get_logger
 
@@ -30,7 +31,7 @@ def _sanitize_upload_filename(raw_name: Optional[str]) -> str:
 
 @router.post("/upload")
 async def upload_invoice(file: UploadFile = File(...)):
-    """Upload invoice document (PDF, DOCX, image) and trigger audit workflow."""
+    """Upload invoice document (PDF, DOCX, image) and queue asynchronous audit workflow."""
     incoming_dir = Path(settings.incoming_dir).resolve()
     incoming_dir.mkdir(parents=True, exist_ok=True)
 
@@ -52,45 +53,14 @@ async def upload_invoice(file: UploadFile = File(...)):
             detail=f"File exceeds maximum allowed size of {settings.max_upload_size_mb} MB.",
         )
 
-    invoice_id = str(uuid.uuid4())
-    thread_id = f"thread-{invoice_id}"
-    dest_path = (incoming_dir / f"{invoice_id[:8]}_{safe_name}").resolve()
-    if not str(dest_path).startswith(str(incoming_dir)):
-        raise HTTPException(status_code=400, detail="Invalid file path.")
-
-    with open(dest_path, "wb") as f:
-        f.write(content)
-    file_path = str(dest_path)
-
-    # Execute workflow up to interrupt or completion
-    initial_state = {
-        "invoice_id": invoice_id,
-        "file_path": file_path,
-        "thread_id": thread_id,
-        "processing_status": "QUEUED"
-    }
-
-    try:
-        config = {"configurable": {"thread_id": thread_id}}
-        final_state = invoice_graph.invoke(initial_state, config=config)
-        return {
-            "invoice_id": invoice_id,
-            "thread_id": thread_id,
-            "status": final_state.get("processing_status"),
-            "is_duplicate": final_state.get("is_duplicate", False),
-            "existing_invoice": final_state.get("existing_invoice"),
-            "recommendation": final_state.get("recommendation"),
-            "discrepancies": final_state.get("discrepancies", []),
-            "requires_human_review": final_state.get("requires_human_review", False)
-        }
-    except Exception as e:
-        logger.error(f"Error during invoice processing: {e}")
-        return {
-            "invoice_id": invoice_id,
-            "thread_id": thread_id,
-            "status": "PROCESSING",
-            "message": "Workflow started. Check status endpoint for updates."
-        }
+    processor = get_invoice_processor()
+    result = processor.submit_upload(
+        content=content,
+        safe_filename=safe_name,
+        incoming_dir=incoming_dir,
+    )
+    http_status = status.HTTP_200_OK if result.get("is_duplicate") else status.HTTP_202_ACCEPTED
+    return JSONResponse(status_code=http_status, content=result)
 
 
 @router.get("")
@@ -99,13 +69,40 @@ def list_invoices() -> List[Dict[str, Any]]:
     return repo.list_invoices()
 
 
+@router.get("/{invoice_id}/status")
+def get_invoice_status(invoice_id: str) -> Dict[str, Any]:
+    """Retrieve lightweight asynchronous processing status for polling."""
+    if not _SAFE_ID_RE.match(invoice_id):
+        raise HTTPException(status_code=400, detail="Invalid invoice_id format.")
+    inv = get_invoice_processor().reconcile_if_stale(invoice_id)
+    if not inv:
+        raise HTTPException(status_code=404, detail=f"Invoice '{invoice_id}' not found.")
+    proc_status = inv.get("processing_status") or "UNKNOWN"
+    return {
+        "invoice_id": inv.get("invoice_id", invoice_id),
+        "job_id": inv.get("invoice_id", invoice_id),
+        "thread_id": inv.get("thread_id"),
+        "status": proc_status,
+        "processing_status": proc_status,
+        "validation_status": inv.get("validation_status"),
+        "recommendation": inv.get("recommendation"),
+        "requires_human_review": proc_status == "AWAITING_REVIEW" or inv.get("recommendation") == "MANUAL_REVIEW",
+        "error_message": inv.get("error_message"),
+        "discrepancy_count": len(inv.get("discrepancies") or []),
+        "processed_at": inv.get("processed_at"),
+        "updated_at": inv.get("updated_at"),
+    }
+
+
 @router.get("/{invoice_id}")
 def get_invoice_details(invoice_id: str):
     """Get full audit details for a specific invoice."""
     if not _SAFE_ID_RE.match(invoice_id):
         raise HTTPException(status_code=400, detail="Invalid invoice_id format.")
-    inv = repo.get_invoice(invoice_id)
+    inv = get_invoice_processor().reconcile_if_stale(invoice_id)
     if not inv:
         raise HTTPException(status_code=404, detail=f"Invoice '{invoice_id}' not found.")
-    feedback = repo.get_human_feedback(invoice_id)
+    feedback = inv.get("human_feedback_history")
+    if feedback is None:
+        feedback = repo.get_human_feedback(invoice_id)
     return {**inv, "human_feedback_history": feedback}

@@ -120,6 +120,13 @@ class Settings(BaseSettings):
     # HTTP Client Resilience
     http_max_retries: int = Field(default=3, alias="HTTP_MAX_RETRIES")
     http_retry_backoff_base: float = Field(default=0.5, alias="HTTP_RETRY_BACKOFF_BASE")
+    a2a_timeout_seconds: int = Field(default=90, alias="A2A_TIMEOUT_SECONDS")
+    mcp_timeout_seconds: int = Field(default=60, alias="MCP_TIMEOUT_SECONDS")
+
+    # Background Invoice Processing & Recovery
+    invoice_worker_concurrency: int = Field(default=2, alias="INVOICE_WORKER_CONCURRENCY")
+    invoice_processing_timeout_seconds: int = Field(default=300, alias="INVOICE_PROCESSING_TIMEOUT_SECONDS")
+    invoice_lock_ttl_seconds: int = Field(default=300, alias="INVOICE_LOCK_TTL_SECONDS")
 
     # Provider API Keys (Gemini primary; Groq & OpenRouter optional)
     gemini_api_key: Optional[str] = Field(default=None, alias="GEMINI_API_KEY")

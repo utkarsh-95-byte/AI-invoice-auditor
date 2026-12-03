@@ -53,9 +53,10 @@ class MCPClient:
 
         self.tracker.trace_event("mcp_tool_call", {"server": server_name, "tool": tool_name})
 
+        timeout = max(self.settings.mcp_timeout_seconds, self.settings.litellm_timeout_seconds + 15)
         start_time = time.monotonic()
         try:
-            with HttpClient(timeout=20) as client:
+            with HttpClient(timeout=timeout, retry_on_timeout=False) as client:
                 resp = client.post(url, json=payload)
                 duration_ms = round((time.monotonic() - start_time) * 1000, 2)
                 if resp.status_code == 200:

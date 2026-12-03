@@ -50,6 +50,11 @@ docker compose up --build -d
 ```
 
 ### 3. Production Mode (Docker Compose Override)
+Before first boot on Linux hosts, ensure PostgreSQL init directory/file permissions allow the non-root `postgres` user to read them:
+```bash
+chmod 755 database database/init
+chmod 644 database/init/*.sql
+```
 Start the hardened production stack (internal-only DBs/MCPs/agents, resource limits, log rotation, no code bind mounts, fail-fast startup validation):
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d

@@ -22,6 +22,7 @@ from orchestrator.api.rag import router as rag_router
 from orchestrator.api.reports import router as reports_router
 from orchestrator.persistence.checkpointer import close_checkpointer
 from orchestrator.persistence.database import get_db_manager
+from orchestrator.services.invoice_processor import get_invoice_processor
 from orchestrator.watcher import InvoiceWatcher
 from shared.config.settings import get_settings
 from shared.utils.logger import get_logger
@@ -64,6 +65,15 @@ async def lifespan(app: FastAPI):
     for w in startup_warnings:
         logger.warning(f"Startup configuration warning: {w}")
 
+    processor = get_invoice_processor()
+    processor.register_watcher(watcher)
+    try:
+        recovered = processor.recover_interrupted_jobs()
+        if recovered:
+            logger.info(f"Recovered {len(recovered)} interrupted invoice job(s) on startup.")
+    except Exception as e:
+        logger.warning(f"Startup interrupted-job recovery failed: {e}")
+
     watcher.start()
     try:
         import asyncio
@@ -77,6 +87,7 @@ async def lifespan(app: FastAPI):
 
     logger.info("Shutting down AI Invoice Auditor Orchestrator...")
     watcher.stop()
+    processor.shutdown(wait=False)
     close_checkpointer()
     get_db_manager().close()
 
