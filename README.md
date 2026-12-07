@@ -94,7 +94,15 @@ pip install -r requirements-dev.txt
 ruff check .
 ```
 For full CI/CD architecture, GitHub Actions jobs, security scanning policy, and branch protection setup, see [docs/CI_PIPELINE.md](docs/CI_PIPELINE.md).
-For GHCR image publishing, prebuilt standalone deployment (`docker-compose.deploy.yml`), and rollback instructions, see [docs/CONTAINER_REGISTRY.md](docs/CONTAINER_REGISTRY.md).
+For GHCR image publishing and standalone Compose deployment (`docker-compose.deploy.yml`), see [docs/CONTAINER_REGISTRY.md](docs/CONTAINER_REGISTRY.md).
+For Phase 5 automated Continuous Deployment to AWS EC2 (GitHub OIDC, restricted AWS SSM Command document, digest pinning, automatic rollback, and stopped-instance handling), see [docs/CONTINUOUS_DEPLOYMENT.md](docs/CONTINUOUS_DEPLOYMENT.md).
+
+### Continuous Deployment Architecture (Phase 5)
+
+- **Immutable Artifact Promotion**: Verified `linux/amd64` Docker images built in `docker-build` are scanned by Trivy in `container-security` and promoted directly to GHCR without rebuilding.
+- **Keyless AWS Authentication**: GitHub Actions authenticates to AWS via OIDC (`InvoiceAuditorGitHubDeployRole`) with zero static AWS keys.
+- **Restricted SSM Execution**: Deployments run via the custom `AIInvoiceAuditor-DeployRelease` SSM document (`ENV_VAR` parameter interpolation, no `AWS-RunShellScript`), invoking the root-owned `/opt/ai-invoice-auditor/bin/deploy.sh` with `flock` locking, zero-LLM smoke checks, and automatic rollback on failure.
+- **Stopped-Instance Safe**: When EC2 is stopped to conserve credits, automatic deployments safely skip without starting the instance and provide manual `workflow_dispatch` instructions.
 
 ---
 

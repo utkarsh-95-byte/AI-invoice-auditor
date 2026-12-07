@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Deploy a verified, digest-pinned AI Invoice Auditor release using the fixed root-owned deployment entrypoint.",
+  "parameters": {
+    "ReleaseSha": {
+      "type": "String",
+      "description": "Full 40-character lowercase Git commit SHA from the trusted main branch.",
+      "allowedPattern": "^[0-9a-f]{40}$",
+      "interpolationType": "ENV_VAR"
+    },
+    "AppImageDigest": {
+      "type": "String",
+      "description": "Immutable SHA-256 digest of ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app.",
+      "allowedPattern": "^sha256:[0-9a-f]{64}$",
+      "interpolationType": "ENV_VAR"
+    },
+    "LitellmImageDigest": {
+      "type": "String",
+      "description": "Immutable SHA-256 digest of ghcr.io/utkarsh-95-byte/ai-invoice-auditor-litellm.",
+      "allowedPattern": "^sha256:[0-9a-f]{64}$",
+      "interpolationType": "ENV_VAR"
+    },
+    "ReleaseSeq": {
+      "type": "String",
+      "default": "0",
+      "description": "Monotonic Git commit count on main used to reject stale automatic deployments.",
+      "allowedPattern": "^[0-9]{1,10}$",
+      "interpolationType": "ENV_VAR"
+    },
+    "DeployMode": {
+      "type": "String",
+      "default": "auto",
+      "description": "Deployment trigger mode (auto or manual).",
+      "allowedPattern": "^(auto|manual)$",
+      "interpolationType": "ENV_VAR"
+    }
+  },
+  "mainSteps": [
+    {
+      "action": "aws:runShellScript",
+      "name": "deployRelease",
+      "inputs": {
+        "timeoutSeconds": "600",
+        "workingDirectory": "/opt/ai-invoice-auditor",
+        "runCommand": [
+          "exec /opt/ai-invoice-auditor/bin/deploy.sh --release-sha \"$SSM_ReleaseSha\" --app-digest \"$SSM_AppImageDigest\" --litellm-digest \"$SSM_LitellmImageDigest\" --release-seq \"$SSM_ReleaseSeq\" --mode \"$SSM_DeployMode\""
+        ]
+      }
+    }
+  ]
+}

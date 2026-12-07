@@ -308,12 +308,14 @@ jobs:
           - image: app
             dockerfile: docker/app.Dockerfile
             tag: invoice-auditor-app:ci
+            description: "Shared Python application image (orchestrator, agents, MCPs, mock-erp, streamlit)"
           - image: litellm
             dockerfile: docker/litellm.Dockerfile
             tag: invoice-auditor-litellm:ci
+            description: "LiteLLM proxy gateway image"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Validate Docker Compose configurations
         if: matrix.image == 'app'
@@ -327,6 +329,18 @@ jobs:
           IMAGE_TAG=ci-validate GEMINI_API_KEY=ci-mock-only docker compose -f docker-compose.deploy.yml config -q
           rm -f .env
 
+      - name: Generate deterministic OCI labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/utkarsh-95-byte/ai-invoice-auditor-${{ matrix.image }}
+          tags: |
+            type=sha,prefix=,format=long
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=${{ matrix.description }}
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -339,8 +353,33 @@ jobs:
           push: false
           load: true
           tags: ${{ matrix.tag }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      - name: Export exact built image artifact for downstream scan and promotion
+        run: |
+          set -euo pipefail
+          IMAGE_ID="$(docker image inspect --format '{{.Id}}' "${{ matrix.tag }}")"
+          ARCHIVE_PATH="/tmp/${{ matrix.image }}-image.tar.zst"
+          META_PATH="/tmp/${{ matrix.image }}-image.meta"
+          docker save "${{ matrix.tag }}" | zstd -T0 -3 -o "$ARCHIVE_PATH"
+          ARCHIVE_SHA256="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
+          {
+            echo "IMAGE_ID=${IMAGE_ID}"
+            echo "ARCHIVE_SHA256=${ARCHIVE_SHA256}"
+            echo "TAG=${{ matrix.tag }}"
+          } > "$META_PATH"
+          echo "Exported ${{ matrix.tag }} (ID=${IMAGE_ID}, archive_sha256=${ARCHIVE_SHA256})"
+
+      - name: Upload built image artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-image-${{ matrix.image }}
+          path: |
+            /tmp/${{ matrix.image }}-image.tar.zst
+            /tmp/${{ matrix.image }}-image.meta
+          retention-days: 1
 
   # ---------------------------------------------------------------------------
   # 7. Container Vulnerability Scanning (Trivy)
@@ -356,28 +395,35 @@ jobs:
       matrix:
         include:
           - image: app
-            dockerfile: docker/app.Dockerfile
             tag: invoice-auditor-app:ci
           - image: litellm
-            dockerfile: docker/litellm.Dockerfile
             tag: invoice-auditor-litellm:ci
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Restore ${{ matrix.image }} image from Buildx cache
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - name: Download exact built image artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64
-          push: false
-          load: true
-          tags: ${{ matrix.tag }}
-          cache-from: type=gha,scope=${{ matrix.image }}
+          name: verified-image-${{ matrix.image }}
+          path: /tmp/image-artifact
+
+      - name: Verify checksum and load exact built image
+        run: |
+          set -euo pipefail
+          ARCHIVE_PATH="/tmp/image-artifact/${{ matrix.image }}-image.tar.zst"
+          META_PATH="/tmp/image-artifact/${{ matrix.image }}-image.meta"
+          EXPECTED_ID="$(awk -F= '/^IMAGE_ID=/{print $2}' "$META_PATH")"
+          EXPECTED_SHA="$(awk -F= '/^ARCHIVE_SHA256=/{print $2}' "$META_PATH")"
+          ACTUAL_SHA="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
+          if [[ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]]; then
+            echo "ERROR: Artifact checksum mismatch for ${{ matrix.image }}" >&2
+            exit 1
+          fi
+          zstd -dc "$ARCHIVE_PATH" | docker load
+          LOADED_ID="$(docker image inspect --format '{{.Id}}' "${{ matrix.tag }}")"
+          if [[ "$LOADED_ID" != "$EXPECTED_ID" ]]; then
+            echo "ERROR: Loaded image ID mismatch (expected=${EXPECTED_ID}, got=${LOADED_ID})" >&2
+            exit 1
+          fi
+          echo "Verified exact image ID for Trivy scan: ${LOADED_ID}"
 
       - name: Run Trivy vulnerability summary (HIGH/MEDIUM, non-blocking)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
@@ -451,7 +497,7 @@ jobs:
           echo "All required CI checks passed."
 
   # ---------------------------------------------------------------------------
-  # 9. Publish Verified Images to GitHub Container Registry (GHCR)
+  # 9. Promote Verified Scanned Images to GitHub Container Registry (GHCR)
   # ---------------------------------------------------------------------------
   publish-images:
     name: Publish Images to GHCR
@@ -480,16 +526,10 @@ jobs:
       packages: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - image: app
-            dockerfile: docker/app.Dockerfile
-            description: "Shared Python application image (orchestrator, agents, MCPs, mock-erp, streamlit)"
-          - image: litellm
-            dockerfile: docker/litellm.Dockerfile
-            description: "LiteLLM proxy gateway image"
+    outputs:
+      release_sha: ${{ steps.promote.outputs.release_sha }}
+      app_digest: ${{ steps.promote.outputs.app_digest }}
+      litellm_digest: ${{ steps.promote.outputs.litellm_digest }}
     steps:
       - name: Checkout exact tested commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -501,44 +541,124 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Generate OCI metadata and tags
-        id: meta
+      - name: Download scanned app image artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: verified-image-app
+          path: /tmp/promote/app
+
+      - name: Download scanned litellm image artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: verified-image-litellm
+          path: /tmp/promote/litellm
+
+      - name: Generate GHCR tags for app image
+        id: meta_app
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/utkarsh-95-byte/ai-invoice-auditor-${{ matrix.image }}
+          images: ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app
           tags: |
             type=sha,prefix=,format=long
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=${{ matrix.description }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Publish ${{ matrix.image }} image from verified Buildx cache
-        id: push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - name: Generate GHCR tags for litellm image
+        id: meta_litellm
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.image }}
+          images: ghcr.io/utkarsh-95-byte/ai-invoice-auditor-litellm
+          tags: |
+            type=sha,prefix=,format=long
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
 
-      - name: Write GHCR publishing summary
+      - name: Verify, load, and push exact scanned images (no rebuild)
+        id: promote
+        env:
+          APP_TAGS: ${{ steps.meta_app.outputs.tags }}
+          LITELLM_TAGS: ${{ steps.meta_litellm.outputs.tags }}
+          RELEASE_SHA: ${{ github.sha }}
         run: |
+          set -euo pipefail
+
+          promote_image() {
+            local img_name="$1"
+            local local_tag="invoice-auditor-${img_name}:ci"
+            local tags_list="$2"
+            local art_dir="/tmp/promote/${img_name}"
+            local archive="${art_dir}/${img_name}-image.tar.zst"
+            local meta="${art_dir}/${img_name}-image.meta"
+
+            local expected_id expected_sha actual_sha loaded_id
+            expected_id="$(awk -F= '/^IMAGE_ID=/{print $2}' "$meta")"
+            expected_sha="$(awk -F= '/^ARCHIVE_SHA256=/{print $2}' "$meta")"
+            actual_sha="$(sha256sum "$archive" | awk '{print $1}')"
+            if [[ "$actual_sha" != "$expected_sha" ]]; then
+              echo "ERROR: Artifact checksum mismatch for ${img_name}" >&2
+              exit 1
+            fi
+
+            zstd -dc "$archive" | docker load
+            loaded_id="$(docker image inspect --format '{{.Id}}' "$local_tag")"
+            if [[ "$loaded_id" != "$expected_id" ]]; then
+              echo "ERROR: Loaded image ID mismatch for ${img_name}" >&2
+              exit 1
+            fi
+
+            while IFS= read -r target_tag; do
+              [[ -z "$target_tag" ]] && continue
+              docker tag "$local_tag" "$target_tag"
+              docker push "$target_tag"
+            done <<<"$tags_list"
+
+            local sha_ref="ghcr.io/utkarsh-95-byte/ai-invoice-auditor-${img_name}:${RELEASE_SHA}"
+            local digest
+            digest="$(docker buildx imagetools inspect "$sha_ref" --raw | sha256sum | awk '{print "sha256:" $1}')"
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "ERROR: Failed to resolve immutable digest for ${sha_ref}" >&2
+              exit 1
+            fi
+            printf '%s\n' "$digest"
+          }
+
+          APP_DIGEST="$(promote_image "app" "$APP_TAGS")"
+          LITELLM_DIGEST="$(promote_image "litellm" "$LITELLM_TAGS")"
+
           {
-            echo "### Published \`ai-invoice-auditor-${{ matrix.image }}\`"
-            echo "- **Registry Image:** \`ghcr.io/utkarsh-95-byte/ai-invoice-auditor-${{ matrix.image }}\`"
-            echo "- **Immutable Digest:** \`${{ steps.push.outputs.digest }}\`"
-            echo "- **Commit SHA:** \`${{ github.sha }}\`"
-            echo "- **Tags:**"
-            echo '```'
-            echo "${{ steps.meta.outputs.tags }}"
-            echo '```'
+            echo "release_sha=${RELEASE_SHA}"
+            echo "app_digest=${APP_DIGEST}"
+            echo "litellm_digest=${LITELLM_DIGEST}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Promoted Verified Images to GHCR (No Rebuild)"
+            echo "- **Commit SHA:** \`${RELEASE_SHA}\`"
+            echo "- **App Image Digest:** \`${APP_DIGEST}\`"
+            echo "- **LiteLLM Image Digest:** \`${LITELLM_DIGEST}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # 10. Automated Continuous Deployment to EC2 (main branch pushes only)
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Deploy Release to EC2
+    needs: [publish-images]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.publish-images.result == 'success' &&
+      vars.CD_ENABLED == 'true'
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+      packages: read
+    uses: ./.github/workflows/cd-deploy.yml
+    with:
+      release_sha: ${{ needs.publish-images.outputs.release_sha }}
+      app_digest: ${{ needs.publish-images.outputs.app_digest }}
+      litellm_digest: ${{ needs.publish-images.outputs.litellm_digest }}
+      trigger_source: "ci-main-push"

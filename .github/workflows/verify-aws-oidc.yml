@@ -1,0 +1,71 @@
+name: Verify AWS OIDC Authentication
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  verify-oidc:
+    name: Verify OIDC, EC2 State & SSM Connectivity
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate required repository variables
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          if [ -z "$AWS_REGION" ] || [ -z "$AWS_ROLE_ARN" ] || [ -z "$EC2_INSTANCE_ID" ]; then
+            echo "Missing required repository variables (AWS_REGION, AWS_ROLE_ARN, EC2_INSTANCE_ID)." >&2
+            exit 1
+          fi
+
+      - name: Assume AWS IAM role via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-session-name: gha-oidc-verify-${{ github.run_id }}
+          mask-aws-account-id: true
+
+      - name: Verify STS identity, EC2 state, and SSM Agent status (read-only)
+        env:
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          set -euo pipefail
+
+          CALLER_ARN="$(aws sts get-caller-identity --query 'Arn' --output text)"
+          echo "Authenticated caller ARN: $CALLER_ARN"
+
+          EC2_STATE="$(aws ec2 describe-instances \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --query 'Reservations[0].Instances[0].State.Name' \
+            --output text)"
+          EC2_TYPE="$(aws ec2 describe-instances \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --query 'Reservations[0].Instances[0].InstanceType' \
+            --output text)"
+          echo "EC2 state: ${EC2_STATE} (${EC2_TYPE})"
+
+          SSM_JSON="$(aws ssm describe-instance-information \
+            --filters "Key=InstanceIds,Values=${EC2_INSTANCE_ID}" \
+            --query 'InstanceInformationList[0].{PingStatus:PingStatus,AgentVersion:AgentVersion,PlatformName:PlatformName,PlatformVersion:PlatformVersion}' \
+            --output json)"
+          SSM_PING="$(printf '%s' "$SSM_JSON" | jq -r '.PingStatus // "NotRegisteredOrOffline"')"
+          SSM_VER="$(printf '%s' "$SSM_JSON" | jq -r '.AgentVersion // "N/A"')"
+          echo "SSM PingStatus: ${SSM_PING} (AgentVersion: ${SSM_VER})"
+
+          {
+            echo "### AWS OIDC Verification Summary"
+            echo "- **Branch:** \`${{ github.ref_name }}\`"
+            echo "- **Caller ARN:** \`${CALLER_ARN}\`"
+            echo "- **AWS Region:** \`${{ vars.AWS_REGION }}\`"
+            echo "- **EC2 State:** \`${EC2_STATE}\` (\`${EC2_TYPE}\`)"
+            echo "- **SSM PingStatus:** \`${SSM_PING}\` (Agent \`${SSM_VER}\`)"
+            echo "- **Instance Modified / Started:** No (read-only verification)"
+          } >> "$GITHUB_STEP_SUMMARY"
