@@ -601,7 +601,7 @@ jobs:
               exit 1
             fi
 
-            zstd -dc "$archive" | docker load
+            zstd -dc "$archive" | docker load >&2
             loaded_id="$(docker image inspect --format '{{.Id}}' "$local_tag")"
             if [[ "$loaded_id" != "$expected_id" ]]; then
               echo "ERROR: Loaded image ID mismatch for ${img_name}" >&2
@@ -610,8 +610,8 @@ jobs:
 
             while IFS= read -r target_tag; do
               [[ -z "$target_tag" ]] && continue
-              docker tag "$local_tag" "$target_tag"
-              docker push "$target_tag"
+              docker tag "$local_tag" "$target_tag" >&2
+              docker push "$target_tag" >&2
             done <<<"$tags_list"
 
             local sha_ref="ghcr.io/utkarsh-95-byte/ai-invoice-auditor-${img_name}:${RELEASE_SHA}"
