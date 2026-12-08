@@ -64,88 +64,9 @@ jobs:
           INPUT_SHA: ${{ inputs.release_sha }}
           INPUT_APP_DIGEST: ${{ inputs.app_digest }}
           INPUT_LITELLM_DIGEST: ${{ inputs.litellm_digest }}
-          TRIGGER_SOURCE: ${{ inputs.trigger_source || 'workflow_dispatch' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-
-          if [[ ! "$INPUT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "ERROR: release_sha must be a 40-character lowercase hex commit SHA (got: '${INPUT_SHA}')." >&2
-            exit 1
-          fi
-
-          git fetch origin main >/dev/null 2>&1 || true
-          if ! git merge-base --is-ancestor "$INPUT_SHA" origin/main; then
-            echo "ERROR: Commit ${INPUT_SHA} is not an ancestor of origin/main; untrusted commits cannot be deployed." >&2
-            exit 1
-          fi
-
-          RELEASE_SEQ="$(git rev-list --count "$INPUT_SHA")"
-
-          if [[ "$EVENT_NAME" == "workflow_call" ]]; then
-            APP_DIGEST="$INPUT_APP_DIGEST"
-            LITELLM_DIGEST="$INPUT_LITELLM_DIGEST"
-            DEPLOY_MODE="auto"
-          else
-            DEPLOY_MODE="manual"
-            echo "Verifying CI & Trivy provenance for manual deployment of ${INPUT_SHA}..."
-
-            RUN_ID="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=50" \
-              --jq "[.workflow_runs[] | select(.head_sha == \"${INPUT_SHA}\" and .status == \"completed\" and .conclusion == \"success\")][0].id // empty")"
-
-            if [[ -z "$RUN_ID" ]]; then
-              echo "ERROR: No successful main-branch CI Pipeline run found for commit ${INPUT_SHA}. Refusing unverified release." >&2
-              exit 1
-            fi
-
-            JOBS_JSON="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/jobs?per_page=100")"
-            SEC_OK="$(printf '%s' "$JOBS_JSON" | jq -r '[.jobs[] | select(.name == "Container Vulnerability Scanning" or (.name | startswith("Container Vulnerability Scanning")))] | length > 0 and all(.conclusion == "success")')"
-            PUB_OK="$(printf '%s' "$JOBS_JSON" | jq -r '[.jobs[] | select(.name == "Publish Images to GHCR")] | length > 0 and all(.conclusion == "success")')"
-
-            if [[ "$SEC_OK" != "true" || "$PUB_OK" != "true" ]]; then
-              echo "ERROR: Commit ${INPUT_SHA} (run ${RUN_ID}) did not complete both Container Vulnerability Scanning and Publish Images to GHCR." >&2
-              exit 1
-            fi
-
-            resolve_ghcr_digest() {
-              local img_name="$1"
-              local ref="ghcr.io/utkarsh-95-byte/ai-invoice-auditor-${img_name}:${INPUT_SHA}"
-              local raw_json
-              raw_json="$(docker buildx imagetools inspect "$ref" --raw)"
-              local digest
-              digest="$(printf '%s' "$raw_json" | sha256sum | awk '{print "sha256:" $1}')"
-              if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-                echo "ERROR: Failed to resolve valid sha256 digest for ${ref}" >&2
-                exit 1
-              fi
-              printf '%s\n' "$digest"
-            }
-
-            APP_DIGEST="$(resolve_ghcr_digest "app")"
-            LITELLM_DIGEST="$(resolve_ghcr_digest "litellm")"
-
-            # Verify OCI revision label on app image matches INPUT_SHA
-            APP_CONFIG_REV="$(docker buildx imagetools inspect "ghcr.io/utkarsh-95-byte/ai-invoice-auditor-app@${APP_DIGEST}" --format '{{json .}}' \
-              | jq -r '.image.config.Labels["org.opencontainers.image.revision"] // .manifest.annotations["org.opencontainers.image.revision"] // empty' || true)"
-            if [[ -n "$APP_CONFIG_REV" && "$APP_CONFIG_REV" != "$INPUT_SHA" ]]; then
-              echo "ERROR: GHCR image revision mismatch (found=${APP_CONFIG_REV}, expected=${INPUT_SHA})." >&2
-              exit 1
-            fi
-          fi
-
-          if [[ ! "$APP_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || [[ ! "$LITELLM_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "ERROR: Invalid image digests resolved (app='${APP_DIGEST}', litellm='${LITELLM_DIGEST}')." >&2
-            exit 1
-          fi
-
-          {
-            echo "release_sha=${INPUT_SHA}"
-            echo "app_digest=${APP_DIGEST}"
-            echo "litellm_digest=${LITELLM_DIGEST}"
-            echo "release_seq=${RELEASE_SEQ}"
-            echo "deploy_mode=${DEPLOY_MODE}"
-          } >> "$GITHUB_OUTPUT"
+        run: bash scripts/deploy/verify_release_provenance.sh
 
       - name: Validate required AWS repository variables
         env:

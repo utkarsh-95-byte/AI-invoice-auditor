@@ -866,3 +866,132 @@ def test_bootstrap_script_contains_hardening_primitives():
     assert "install -d -m 0755 -o root -g root" in text
     assert "install -m 0755 -o root -g root" in text
     assert "chmod 0600" in text
+
+
+# ---------------------------------------------------------------------------
+# 4. Release Provenance Verification Regression Tests
+# ---------------------------------------------------------------------------
+
+
+def _run_provenance(
+    tmp_path: Path, event_name: str, jobs_payload: list[dict] | None = None, with_digests: bool = False
+):
+    PROVENANCE_SCRIPT = REPO_ROOT / "scripts" / "deploy" / "verify_release_provenance.sh"
+    mock_bin = tmp_path / "prov_bin"
+    mock_bin.mkdir(parents=True, exist_ok=True)
+    gh_log = tmp_path / "gh_calls.log"
+    out_file = tmp_path / "prov_outputs.txt"
+    jobs_json = json.dumps({"jobs": jobs_payload or []})
+
+    _write_executable(
+        mock_bin / "git",
+        """#!/usr/bin/env python3
+import sys
+args = sys.argv[1:]
+if args[0] == "fetch":
+    sys.exit(0)
+if args[0] == "merge-base":
+    sys.exit(0)
+if args[0] == "rev-list":
+    print("42")
+    sys.exit(0)
+sys.exit(0)
+""",
+    )
+    _write_executable(
+        mock_bin / "gh",
+        f"""#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+Path({str(gh_log)!r}).open("a", encoding="utf-8").write(" ".join(sys.argv[1:]) + "\\n")
+endpoint = sys.argv[2]
+if "/runs?" in endpoint:
+    print("999001")
+    sys.exit(0)
+if "/jobs?" in endpoint:
+    print({jobs_json!r})
+    sys.exit(0)
+sys.exit(1)
+""",
+    )
+    _write_executable(
+        mock_bin / "docker",
+        f"""#!/usr/bin/env python3
+import json, sys
+args = sys.argv[1:]
+if "--raw" in args:
+    print("mock-manifest-bytes")
+    sys.exit(0)
+if "--format" in args:
+    print(json.dumps({{"image": {{"config": {{"Labels": {{"org.opencontainers.image.revision": {REL1_SHA!r}}}}}}}}}))
+    sys.exit(0)
+sys.exit(0)
+""",
+    )
+    _write_executable(
+        mock_bin / "jq",
+        f"""#!/usr/bin/env python3
+print({REL1_SHA!r})
+""",
+    )
+
+    env = os.environ.copy()
+    env["PATH"] = f"{mock_bin}:{env.get('PATH', '')}"
+    env.update(
+        {
+            "EVENT_NAME": event_name,
+            "INPUT_SHA": REL1_SHA,
+            "REPO": "utkarsh-95-byte/AI-invoice-auditor",
+            "INPUT_APP_DIGEST": REL1_APP_DIGEST if with_digests else "",
+            "INPUT_LITELLM_DIGEST": REL1_LITELLM_DIGEST if with_digests else "",
+            "GITHUB_OUTPUT": str(out_file),
+        }
+    )
+    res = subprocess.run(["bash", str(PROVENANCE_SCRIPT)], env=env, capture_output=True, text=True, check=False)
+    outputs = out_file.read_text(encoding="utf-8") if out_file.exists() else ""
+    calls = gh_log.read_text(encoding="utf-8") if gh_log.exists() else ""
+    return res, outputs, calls
+
+
+def _full_ci_jobs(deploy_conclusion: str = "failure") -> list[dict]:
+    return [
+        {"name": "Code Quality", "conclusion": "success"},
+        {"name": "Unit Tests", "conclusion": "success"},
+        {"name": "Integration Tests", "conclusion": "success"},
+        {"name": "Dependency Security", "conclusion": "success"},
+        {"name": "Secret Scanning", "conclusion": "success"},
+        {"name": "Docker Build Validation (app, docker/app.Dockerfile)", "conclusion": "success"},
+        {"name": "Docker Build Validation (litellm, docker/litellm.Dockerfile)", "conclusion": "success"},
+        {"name": "Container Vulnerability Scanning (app, invoice-auditor-app:ci)", "conclusion": "success"},
+        {"name": "Container Vulnerability Scanning (litellm, invoice-auditor-litellm:ci)", "conclusion": "success"},
+        {"name": "Publish Images to GHCR", "conclusion": "success"},
+        {"name": "Deploy Release to EC2", "conclusion": deploy_conclusion},
+    ]
+
+
+@LINUX_SHELL_REQUIRED
+def test_provenance_auto_mode_with_inherited_push_event(tmp_path):
+    res, outputs, calls = _run_provenance(tmp_path, event_name="push", with_digests=True)
+    assert res.returncode == 0, res.stderr
+    assert "deploy_mode=auto" in outputs
+    assert f"app_digest={REL1_APP_DIGEST}" in outputs
+    assert calls == ""
+
+
+@LINUX_SHELL_REQUIRED
+def test_provenance_manual_succeeds_even_if_prior_deploy_job_failed(tmp_path):
+    res, outputs, calls = _run_provenance(
+        tmp_path, event_name="workflow_dispatch", jobs_payload=_full_ci_jobs(deploy_conclusion="failure")
+    )
+    assert res.returncode == 0, res.stderr
+    assert "deploy_mode=manual" in outputs
+    assert f"head_sha={REL1_SHA}" in calls
+
+
+@LINUX_SHELL_REQUIRED
+def test_provenance_manual_rejects_failed_security_or_test_job(tmp_path):
+    bad_jobs = _full_ci_jobs()
+    bad_jobs[7]["conclusion"] = "failure"  # Container Vulnerability Scanning (app)
+    res, _, _ = _run_provenance(tmp_path, event_name="workflow_dispatch", jobs_payload=bad_jobs)
+    assert res.returncode == 1
+    assert "Refusing unverified release" in res.stderr
